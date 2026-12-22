@@ -185,7 +185,6 @@ struct SessionController {
     // Coordinated load (protocol 32).
     bool         loadSuppressOn;   // join: current suppression lever state
     coop::u32    loadIdOut;        // host: monotonic LOAD_GO id
-    coop::u32    loadIdSeen;       // join: newest GO loadId handled
     coop::u32    loadReqId;        // join: monotonic PKT_LOAD_REQ counter
     std::string  loadXferPending;  // host: save awaiting post-reload transfer (NACK)
     std::string  loadAfterCommit;  // join: save to load once its transfer commits
@@ -201,7 +200,7 @@ struct SessionController {
         worldFresh(false), hostFresh(false),
         saveReqId(0), bootstrapArmed(false),
         swapStartTick(0), swapHookTicks(0),
-        loadSuppressOn(false), loadIdOut(0), loadIdSeen(0), loadReqId(0),
+        loadSuppressOn(false), loadIdOut(0), loadReqId(0),
         loadCommitBase(0), loadPumpArmTick(0) {}
 };
 SessionController g_session;
@@ -225,7 +224,6 @@ DWORD&       g_swapStartTick   = g_session.swapStartTick;
 coop::u32&   g_swapHookTicks   = g_session.swapHookTicks;
 bool&        g_loadSuppressOn  = g_session.loadSuppressOn;
 coop::u32&   g_loadIdOut       = g_session.loadIdOut;
-coop::u32&   g_loadIdSeen      = g_session.loadIdSeen;
 coop::u32&   g_loadReqId       = g_session.loadReqId;
 std::string& g_loadXferPending = g_session.loadXferPending;
 std::string& g_loadAfterCommit = g_session.loadAfterCommit;
@@ -1136,8 +1134,8 @@ void driveLoadSync(GameWorld* gw) {
         g_inbound.drainLoadGos(gos);
         for (std::deque<coop::InboundLoadGo>::iterator it = gos.begin();
              it != gos.end(); ++it) {
-            if (it->pkt.loadId <= g_loadIdSeen) continue; // stale/duplicate
-            g_loadIdSeen = it->pkt.loadId;
+            // No id check: the channel is reliable and ordered, and a restarted
+            // host counts from 1 again - "older" ids dropped its load order.
             g_hostFresh  = it->pkt.freshStart != 0;
             char name[sizeof(it->pkt.name) + 1];
             memcpy(name, it->pkt.name, sizeof(it->pkt.name));
