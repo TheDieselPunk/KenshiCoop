@@ -2761,7 +2761,22 @@ bool Replicator::applyTradeTable(GameWorld* gw, const Key& k, const char* why) {
 void Replicator::tickTradeLock(GameWorld* gw, Inbound& in, NetLink& net, u32 me, bool isHost) {
     std::deque<InboundTrade> q;
     in.drainTrade(q);
+    unsigned int fresh[64][2];
+    unsigned int nFresh = engine::drainVendorRefreshes(fresh, 64);
     if (!vendorSync_ || !gw) return;
+
+    // 0. A restocked shop has new stock: the counts from before it are history.
+    for (unsigned int i = 0; i < nFresh; ++i) {
+        for (std::map<Key, TradeTable>::iterator it = tradeTable_.begin(); it != tradeTable_.end(); ) {
+            if (it->first.c != fresh[i][0] || it->first.cs != fresh[i][1]) { ++it; continue; }
+            char b[128];
+            _snprintf(b, sizeof(b) - 1, "[trade] RESTOCK trader=%u,%u,%u,%u,%u lines=%u dropped",
+                      it->first.t, it->first.c, it->first.cs, it->first.i, it->first.s,
+                      (unsigned int)it->second.lines.size());
+            b[sizeof(b) - 1] = '\0'; coop::logLine(b);
+            tradeTable_.erase(it++);
+        }
+    }
 
     // 1. Received ops.
     for (size_t qi = 0; qi < q.size(); ++qi) {
@@ -2820,6 +2835,9 @@ void Replicator::tickTradeLock(GameWorld* gw, Inbound& in, NetLink& net, u32 me,
             // Merge (host: the releaser's lines win) / adopt (join: the host's
             // merged table) - absolute counts, so re-applying is harmless.
             TradeTable& t = tradeTable_[k];
+            // The host's table is the whole truth: a line it dropped (restock)
+            // must not live on here.
+            if (!isHost) t.lines.clear();
             // New lines are capped (a merged shop table is a few hundred at
             // most); a stream of fresh keys must not grow the table forever.
             const size_t TRADE_TABLE_LINES_MAX = 1024;

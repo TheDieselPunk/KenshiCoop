@@ -313,6 +313,13 @@ void Replicator::resetSession() {
     // would make it skip (refund) this join's next purchases.
     poolAcked_ = 0;
     poolPending_.clear();
+    // Trade tables hold the OLD world's stock counts. tradeOpen_ stays, so a window
+    // the load closed still sends its RELEASE (without stock) and frees the lock.
+    tradeTable_.clear();
+    tradeHolder_.clear();
+    tradeHaveFirst_ = false;
+    tradeFirst_.clear();
+    tradeLast_.clear();
     stealthPub_.clear();
     pinOwned_.clear();
     pinPeer_.clear();

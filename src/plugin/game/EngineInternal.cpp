@@ -748,6 +748,10 @@ Item* __fastcall buyItem_hook(Inventory* self, Item* itemToBuy, RootObject* send
 // fields a counter's shopOwner carries.
 PlatoonRefreshInvFn g_refreshInvOrig = 0;
 VendorRefreshGateFn g_vendorRefreshGate = 0;
+std::vector<std::pair<unsigned int, unsigned int> > g_vendorRefreshes;
+void noteVendorRefresh(unsigned int c, unsigned int cs) {
+    if (g_vendorRefreshes.size() < 64) g_vendorRefreshes.push_back(std::make_pair(c, cs));
+}
 void __fastcall refreshInv_hook(ActivePlatoon* self, bool firstTime) {
     unsigned int lh[5] = { 0, 0, 0, 0, 0 };
     int isTrader = -1;
@@ -759,6 +763,7 @@ void __fastcall refreshInv_hook(ActivePlatoon* self, bool firstTime) {
     bool skip = isTrader == 1 && (lh[1] != 0 || lh[2] != 0) && g_vendorRefreshGate &&
                 g_vendorRefreshGate(lh[1], lh[2]);
     if (isTrader == 1) {
+        noteVendorRefresh(lh[1], lh[2]);
         char b[176];
         _snprintf(b, sizeof(b) - 1,
                   "[vendor] %s first=%d leader=%u,%u,%u,%u,%u",
@@ -2421,6 +2426,16 @@ bool installVendorHooks() {
 }
 
 void setVendorRefreshGate(VendorRefreshGateFn fn) { g_vendorRefreshGate = fn; }
+
+unsigned int drainVendorRefreshes(unsigned int (*out)[2], unsigned int maxOut) {
+    unsigned int n = 0;
+    for (; n < maxOut && n < g_vendorRefreshes.size(); ++n) {
+        out[n][0] = g_vendorRefreshes[n].first;
+        out[n][1] = g_vendorRefreshes[n].second;
+    }
+    g_vendorRefreshes.clear();
+    return n;
+}
 
 // Cross-owner trade veto: detour the _NV_ twins of the drag primitives (hooking
 // the real body catches virtual dispatch AND direct calls). Both must install or

@@ -2485,6 +2485,9 @@ bool setShopCash(const unsigned int cHand[5], int target, int* outAfter);
 // ("[vendor] REFRESH-SKIP"). A null gate (host, sync off) never skips.
 typedef bool (*VendorRefreshGateFn)(unsigned int platContainer, unsigned int platSerial);
 void setVendorRefreshGate(VendorRefreshGateFn fn);
+// The trader platoons (hand container, container serial) whose refresh fired
+// since the last call, skipped ones included: the host restocks on the same clock.
+unsigned int drainVendorRefreshes(unsigned int (*out)[2], unsigned int maxOut);
 // Detour ActivePlatoon::refreshInventory: every trader refresh logs
 // "[vendor] REFRESH" and consults the gate above.
 bool installVendorHooks();
