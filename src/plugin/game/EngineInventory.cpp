@@ -1464,8 +1464,7 @@ int removeItemsFromContainerBySid(GameWorld* gw, const unsigned int cHand[5],
 
 int moveItemBetweenContainers(GameWorld* gw, const unsigned int srcHand[5],
                               const unsigned int dstHand[5],
-                              const char* sid, unsigned int typeCat, int qty,
-                              bool suspendVeto) {
+                              const char* sid, unsigned int typeCat, int qty) {
     if (!gw || !sid || !sid[0] || qty <= 0) return 0;
     RootObject* srcRo = resolveObjectByHand(srcHand);
     RootObject* dstRo = resolveObjectByHand(dstHand);
@@ -1478,12 +1477,6 @@ int moveItemBetweenContainers(GameWorld* gw, const unsigned int srcHand[5],
     Item* curItems[INV_ITEMS_MAX];
     unsigned int ncur = readInvItems(src, cur, curItems, MAXC);
     int moved = 0;
-    // This is normally a SANCTIONED cross-owner relocation (Protocol 37
-    // conservation), so suspend the trade veto for its duration - the veto only
-    // exists to refuse genuine UI drags, never our own reconciled moves. The
-    // xfer_block test passes suspendVeto=false to drive it AS a UI drag would
-    // (veto active), so it can assert the refusal + item conservation.
-    bool vetoSav = g_invVetoSuspend; if (suspendVeto) g_invVetoSuspend = true;
     __try {
         // Loose stacks first (the ordinary bag-to-bag drag), then worn copies (the
         // "drag straight out of an equip slot" trade the field report describes).
@@ -1499,7 +1492,6 @@ int moveItemBetweenContainers(GameWorld* gw, const unsigned int srcHand[5],
                 if (!taken) continue;
                 if (!dst->tryAddItem(taken, take)) {          // virtual: real-object relocation
                     src->tryAddItem(taken, take);             // destination refused - put it back
-                    g_invVetoSuspend = vetoSav;
                     return moved;
                 }
                 curItems[i] = 0; // detached; never touch this stack again
@@ -1507,10 +1499,8 @@ int moveItemBetweenContainers(GameWorld* gw, const unsigned int srcHand[5],
             }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        g_invVetoSuspend = vetoSav;
         return moved;
     }
-    g_invVetoSuspend = vetoSav;
     return moved;
 }
 
@@ -2330,14 +2320,9 @@ int addItemPtrToInventory(GameWorld* gw, const unsigned int targetHand[5], void*
     Inventory* inv = invOf(ro);
     if (!inv) return 0;
     int ok = 0;
-    // Sanctioned conservation pickup (W3): re-homing a REAL tracked ground item
-    // whose stale _whosInventoryWeAreIn could otherwise look cross-owner to the
-    // trade veto. Suspend it so the sanctioned relocation is never refused.
-    bool vetoSav = g_invVetoSuspend; g_invVetoSuspend = true;
     __try {
         ok = inv->tryAddItem(reinterpret_cast<Item*>(item), 1) ? 1 : 0; // virtual: ground -> bag
     } __except (EXCEPTION_EXECUTE_HANDLER) { ok = 0; }
-    g_invVetoSuspend = vetoSav;
     return ok;
 }
 

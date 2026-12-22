@@ -72,9 +72,6 @@ reproduces on a build without the change under test. Scenario names refer to
   from `combat_order`. Not audited.
 - **`save_probe`** with `KENSHICOOP_SAVE_SYNC=0`: the join never finishes
   loading. Not investigated; probably the run setup rather than the mod.
-- **`xfer_block`** (diagnostic, tier none): the cross-owner trade veto lets the
-  drag through (`blockOk=0 give=1`), with or without the backpack fix. No player
-  impact: the veto is opt-in (`KENSHICOOP_BLOCK_XFER=1`) and off by default.
 - **`load_sync`**: the host's probe building is never placed (`[build]
   probe-place no template`), so the gate has no building to carry across the
   load and fails with `hostSites=0 joinSites=0`. Same failure with and without

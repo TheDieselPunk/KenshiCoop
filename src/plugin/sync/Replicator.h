@@ -106,13 +106,12 @@ public:
     // from ownRanks_ containing 0, which an env rank override could mislabel.
     void setHostRole(bool isHost) { hostRole_ = isHost; }
 
-    // Cross-owner trade veto classifier (engine InvOwnerClassFn). Given a
+    // Who owns a squad character. Given a
     // save-stable owner hand (readObjectHand layout [type,container,
     // containerSerial,index,serial]) returns 0 = not a player-squad member,
     // 1 = a squad member owned by THIS client, 2 = a squad member owned by the
     // PEER. Consults the sets publishOwned refreshes each tick (allSquad_ +
-    // ownHands_). Const + set-lookup only, so it is safe to call from the engine
-    // tick (the UI-drag detour runs on the same main thread).
+    // ownHands_).
     int ownerClassForHand(const unsigned int h[5]) const {
         Key k; k.t = h[0]; k.c = h[1]; k.cs = h[2]; k.i = h[3]; k.s = h[4];
         if (allSquad_.find(k) == allSquad_.end()) return 0;
@@ -1736,8 +1735,8 @@ private:
     std::set<unsigned int> ownRanks_;
     std::set<Key>          ownHands_;
     // Every player-squad member key (own + peer), refreshed each publishOwned from
-    // the pre-ownership-filter roster. Lets the trade veto tell a squad character
-    // apart from a world NPC / container (which are never blocked).
+    // the pre-ownership-filter roster. Lets ownerClassForHand tell a squad
+    // character apart from a world NPC / container.
     std::set<Key>          allSquad_;
 
     // Phase 4a inventory state. ownedContainers_ = containers we author (publish, never

@@ -80,9 +80,7 @@ function Get-CppScenarioNames {
 
 # Scenario names that exist in the C++ factory but INTENTIONALLY have no manifest
 # entry (pure diagnostics driven outside the tiered matrix). Documented here so
-# the drift check stays a hard gate for everything else. (xfer_block moved INTO
-# the manifest in Phase 2 so it can carry its own DiagEnv instead of a Config
-# name-check, so it is no longer allowlisted.)
+# the drift check stays a hard gate for everything else.
 $manifestlessCpp = @('world_item_drop')
 
 # The reverse allowlist: manifest scenarios that are RUNNER-ONLY - judged by a
@@ -354,7 +352,6 @@ $diagSpec = @{
     latejoin_probe = @{ KENSHICOOP_LATEJOIN_SYNC = '0' }
     speed_sync     = @{ KENSHICOOP_TIME_SYNC = '0' }
     trade_probe    = @{ KENSHICOOP_XFER_SYNC = '0'; KENSHICOOP_INV_SYNC = '1' }
-    xfer_block     = @{ KENSHICOOP_INV_SYNC = '1'; KENSHICOOP_BLOCK_XFER = '1' }
     inv_order      = @{ KENSHICOOP_INV_SYNC = '1' }
     inv_bidir      = @{ KENSHICOOP_INV_SYNC = '1' }
     inv_equip      = @{ KENSHICOOP_INV_SYNC = '1' }

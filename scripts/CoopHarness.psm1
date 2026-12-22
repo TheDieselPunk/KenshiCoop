@@ -26,7 +26,6 @@ $script:CoopDiagEnvKeys = @(
     # --- channel A/B knobs (Config.cpp reads these; DiagEnv carries the deltas) ---
     'KENSHICOOP_INV_SYNC'
     'KENSHICOOP_XFER_SYNC'
-    'KENSHICOOP_BLOCK_XFER'
     'KENSHICOOP_WORLD_SYNC'
     'KENSHICOOP_SPEED_SYNC'
     'KENSHICOOP_MONEY_SYNC'

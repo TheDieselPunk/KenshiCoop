@@ -157,21 +157,6 @@ void loadConfig(Config& c) {
         c.xferSync = (env == "1") || (env != "0" && c.invSync);
     }
 
-    // Cross-owner trade veto (OPT-IN). Blocks direct squad-to-squad drags and
-    // forces ground drops. Superseded as the DEFAULT by allowing direct trade via
-    // Protocol 37 (xferSync): the tryAddItem veto could not reliably classify every
-    // engine drag path (the portrait-drag routes the item through the cursor, whose
-    // owner is not a squad character - see the 2026-07-13 session), so a blocked
-    // drag leaked as a phantom ground drop. Protocol 37 is post-hoc (diffs container
-    // totals) and therefore path-agnostic, so REAL sessions now ALLOW + replicate.
-    // Env semantics: "1" = force the veto on; unset/"0" = off. The dedicated
-    // xfer_block scenario arms it via its manifest DiagEnv (KENSHICOOP_BLOCK_XFER=1).
-    {
-        std::string env = envOr("KENSHICOOP_BLOCK_XFER", "");
-        c.blockXfer = (env == "1");
-        if (c.blockXfer) c.xferSync = false; // veto supersedes replicate
-    }
-
     // World-item sync (Phase W1/W2). Env semantics: "1" = force on, "0" = force off
     // (escape hatch), unset = ON for REAL sessions (scenario == "" - dropped gear was
     // invisible cross-client in the 2026-07-07 remote session with it off). The
@@ -458,7 +443,7 @@ std::string describeConfig(const Config& c) {
     struct Flag { const char* name; bool on; };
     const Flag flags[] = {
         { "inv",     c.invSync },      { "xfer",    c.xferSync },
-        { "blockXfer", c.blockXfer },  { "world",   c.worldSync },
+        { "world",   c.worldSync },
         { "med",     c.medSync },      { "speed",   c.speedSync },
         { "speedCombatCap", c.speedCombatCap },
         { "stats",   c.statsSync },    { "carry",   c.carrySync },

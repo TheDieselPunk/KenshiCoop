@@ -219,7 +219,7 @@ void Replicator::publishOwned(GameWorld* gw, NetLink& net, u32 ownerId) {
     decideTabs(raw, nSquad, ctnrs);
     lastCtnrs_ = ctnrs;
     ownHands_.clear();
-    // Full squad roster (own + peer) for the trade veto's owner classifier: every
+    // Full squad roster (own + peer) for ownerClassForHand: every
     // captured member, before the ownership partition below decides which we own.
     allSquad_.clear();
     for (unsigned int i = 0; i < nSquad; ++i) allSquad_.insert(keyOf(raw[i]));

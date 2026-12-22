@@ -2771,18 +2771,6 @@
             Advisory = @('smoothness', 'snap_rate_squad')
             Tier = 'none'; WanVariant = $false
         }
-        # xfer_block: cross-owner trade VETO exercise (manual/diagnostic, not in a
-        # tier). Blocks direct squad-to-squad drags and forces ground drops; needs
-        # the inventory channel live to drag on, and the veto armed. DiagEnv carries
-        # both knobs so no launcher (or Config.cpp) has to name the scenario.
-        xfer_block = @{
-            DiagEnv = @{ KENSHICOOP_INV_SYNC = '1'; KENSHICOOP_BLOCK_XFER = '1' }
-            Save = 'squad1'; Setup = ''; Tolerance = 3.0
-            PrimaryGate = ''
-            Gating   = @()
-            Advisory = @()
-            Tier = 'none'; WanVariant = $false   # veto-path diagnostic
-        }
         spike = @{
             Save = 'c'; Setup = ''; Tolerance = 3.0
             PrimaryGate = ''
