@@ -38,7 +38,8 @@ param(
     [int]$Seconds = 60,
     [int]$Port = 27800,
     [string]$Ip = "127.0.0.1",
-    [string]$HostDir = "C:\Program Files (x86)\Steam\steamapps\common\Kenshi",
+    # KENSHICOOP_HOST_DIR moves the default; regress.ps1, dev_cycle.ps1 and deploy.cmd use it too.
+    [string]$HostDir = $(if ($env:KENSHICOOP_HOST_DIR) { $env:KENSHICOOP_HOST_DIR } else { "C:\Program Files (x86)\Steam\steamapps\common\Kenshi" }),
     [string]$JoinDir = "$env:USERPROFILE\Kenshi-Join",
     [string]$OutDir = "",
     [switch]$Sync,
@@ -315,12 +316,8 @@ $runJson | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $OutDir "run.j
 
 # Clear any leftover Kenshi instances from a previous (possibly crashed) run.
 if (-not $NoKill) {
-    $stale = @(Get-Process -Name "Kenshi_x64", "kenshi_x64" -ErrorAction SilentlyContinue)
-    if ($stale.Count -gt 0) {
-        Write-Host "  killing $($stale.Count) stale Kenshi process(es) before starting ..."
-        $stale | Stop-Process -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 2
-    }
+    $killed = Stop-CoopKenshi -Under $HostDir, $JoinDir
+    if ($killed -gt 0) { Write-Host "  killed $killed stale Kenshi process(es) before starting" }
 }
 
 # Restore the pristine fixture from the repo (fixtures\saves\<Save>) over the live
@@ -486,8 +483,34 @@ function Exit-LoadLock {
 # A terminating error (launcher failure, ...) must not strand the lock until
 # takeover. A trap covers its whole scope, including lines before it, so it
 # must not depend on the functions above being defined yet.
-trap { if ($script:loadLockHeld) { Remove-Item $LoadLockFile -Force -ErrorAction SilentlyContinue }; break }
+trap { if (Test-Path function:Restore-HostMods) { Restore-HostMods }
+       if ($script:loadLockHeld) { Remove-Item $LoadLockFile -Force -ErrorAction SilentlyContinue }; break }
 Enter-LoadLock
+
+# Manifest HostMods: give the host its own mod list, put back once both games exit.
+# The launcher drops mods it cannot find from mods.cfg, so a listed mod that is not
+# installed gets an empty stub .mod for the run.
+$hostModsCfg  = Join-Path $HostDir "data\mods.cfg"
+$hostModsOrig = $null
+$hostModStubs = @()
+function Restore-HostMods {
+    if ($null -eq $script:hostModsOrig) { return }
+    [IO.File]::WriteAllBytes($hostModsCfg, $script:hostModsOrig)
+    foreach ($d in $script:hostModStubs) { Remove-Item $d -Recurse -Force }
+    $script:hostModsOrig = $null
+}
+if ($null -ne $manifestEntry -and $manifestEntry.ContainsKey("HostMods")) {
+    $hostModsOrig = [IO.File]::ReadAllBytes($hostModsCfg)
+    foreach ($mod in $manifestEntry.HostMods) {
+        $dir = Join-Path $HostDir "mods\$([IO.Path]::GetFileNameWithoutExtension($mod))"
+        if (Test-Path $dir) { continue }
+        [void](New-Item -ItemType Directory $dir)
+        $hostModStubs += $dir
+        # .mod header: file type 16, version 1, then empty strings and zero counts.
+        [IO.File]::WriteAllBytes((Join-Path $dir $mod), [byte[]](@(16,0,0,0, 1,0,0,0) + @(0) * 24))
+    }
+    [IO.File]::WriteAllLines($hostModsCfg, [string[]]$manifestEntry.HostMods)
+}
 
 Write-Host "Launching HOST (and clicking through the launcher) ..."
 Set-CoopEnv -Mode "host" -Log $hostLog
@@ -638,6 +661,8 @@ foreach ($p in @($hostPid, $joinPid)) {
         }
     }
 }
+
+Restore-HostMods
 
 # Tear down the WAN proxy.
 if ($null -ne $wanProc -and -not $wanProc.HasExited) {

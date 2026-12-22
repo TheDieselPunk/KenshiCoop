@@ -817,3 +817,19 @@ function Test-MoneyPersist {
                 -Metrics @{ expect = $expect; hostPost = $hostPost; joinPost = $joinPost } -Detail $detail)
 }
 
+# mod_list: the host loads the world with one mod the join lacks (manifest
+# HostMods); both sides must log the mismatch, each from its own point of view.
+function Test-ModList {
+    param([string]$HostFile, [string]$JoinFile)
+    $why = @()
+    foreach ($side in @(@($HostFile, "host", "They"), @($JoinFile, "join", "You"))) {
+        $want = "MISMATCH - $($side[2]) don't have: CoopTestMissing"
+        if (-not (Select-String -Path $side[0] -SimpleMatch $want -Quiet -ErrorAction SilentlyContinue)) {
+            $why += "$($side[1]) never logged '$want'"
+        }
+    }
+    $v = if ($why.Count -eq 0) { "PASS" } else { "FAIL" }
+    $detail = $why -join "; "
+    Write-Host "  MOD-LIST $v $detail"
+    return (Add-GateResult -Name "mod_list" -Status $v -Detail $detail)
+}

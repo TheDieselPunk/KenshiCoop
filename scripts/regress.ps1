@@ -60,6 +60,8 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot  = Split-Path -Parent $scriptDir
 
 Import-Module (Join-Path $scriptDir "CoopOracles.psm1") -Force
+Import-Module (Join-Path $scriptDir "CoopHarness.psm1") -Force
+$hostDir = $(if ($env:KENSHICOOP_HOST_DIR) { $env:KENSHICOOP_HOST_DIR } else { "C:\Program Files (x86)\Steam\steamapps\common\Kenshi" })
 $manifest = Get-ScenarioManifest
 
 # Preferred pipeline order (fundamental first); anything else appends alphabetically.
@@ -114,8 +116,7 @@ foreach ($r in $runsPlanned) { Write-Host ("  - {0} [{1}]" -f $r.scenario, $r.va
 if (-not $SkipBuild) {
     Write-Host ""
     Write-Host "=== kill stale Kenshi ==="
-    $stale = @(Get-Process -Name "Kenshi_x64", "kenshi_x64" -ErrorAction SilentlyContinue)
-    if ($stale.Count -gt 0) { $stale | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
+    [void](Stop-CoopKenshi -Under $hostDir, "$env:USERPROFILE\Kenshi-Join")
 
     Write-Host "=== build plugin ==="
     & cmd.exe /c "`"$scriptDir\build_plugin.cmd`""

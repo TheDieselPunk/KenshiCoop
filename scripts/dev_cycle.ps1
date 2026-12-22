@@ -37,6 +37,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+Import-Module (Join-Path $scriptDir "CoopHarness.psm1") -Force
+$hostDir = $(if ($env:KENSHICOOP_HOST_DIR) { $env:KENSHICOOP_HOST_DIR } else { "C:\Program Files (x86)\Steam\steamapps\common\Kenshi" })
+$testDirs = @($hostDir, "$env:USERPROFILE\Kenshi-Join")
 
 function Invoke-Step {
     param([string]$Name, [scriptblock]$Action)
@@ -52,13 +55,11 @@ function Invoke-Step {
 #    path could hang (non-responding zombie) and keep the DLL file-locked; if we
 #    don't catch that here, deploy silently runs the STALE DLL. Abort loudly.
 Write-Host "=== kill stale Kenshi ==="
-$stale = @(Get-Process -Name "Kenshi_x64", "kenshi_x64" -ErrorAction SilentlyContinue)
-if ($stale.Count -gt 0) { $stale | Stop-Process -Force -ErrorAction SilentlyContinue }
-Write-Host "  killed $($stale.Count) process(es)"
+Write-Host "  killed $(Stop-CoopKenshi -SettleSec 0 -Under $testDirs) process(es)"
 
 $gone = $false
 for ($i = 0; $i -lt 20; $i++) {
-    if (@(Get-Process -Name "Kenshi_x64", "kenshi_x64" -ErrorAction SilentlyContinue).Count -eq 0) { $gone = $true; break }
+    if ((Stop-CoopKenshi -SettleSec 0 -Under $testDirs) -eq 0) { $gone = $true; break }
     Start-Sleep -Milliseconds 500
 }
 if (-not $gone) {
@@ -70,7 +71,7 @@ if (-not $gone) {
 }
 
 # Confirm the deployed DLL is actually unlocked before we bother building.
-$deployedDll = "C:\Program Files (x86)\Steam\steamapps\common\Kenshi\mods\KenshiCoop\KenshiCoop.dll"
+$deployedDll = Join-Path $hostDir "mods\KenshiCoop\KenshiCoop.dll"
 if (Test-Path $deployedDll) {
     $unlocked = $false
     for ($i = 0; $i -lt 10; $i++) {

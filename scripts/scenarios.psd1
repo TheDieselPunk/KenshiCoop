@@ -9,6 +9,7 @@
     # Per-scenario fields:
     #   Save        - save both clients load (must exist in %LOCALAPPDATA%\kenshi\save)
     #   Setup       - host-only KENSHICOOP_SETUP scene ('' = none)
+    #   HostMods    - optional: the host's data\mods.cfg for this run (restored after)
     #   Tolerance   - default cross-check tolerance (world units)
     #   PrimaryGate - the mechanism proof. FAIL **or SKIP** of this gate fails
     #                 the run (the no-signal guard): a green run must prove its
@@ -120,6 +121,18 @@
             Gating   = @('coop_presence', 'suppress_churn', 'snap_rate', 'march', 'clock_sync')
             Advisory = @('smoothness', 'anim_truth')
             Tier = 'smoke'; WanVariant = $true
+        }
+
+        # mod_list: coop_presence's script while the host's mods.cfg lists a mod the
+        # join lacks (an empty stub run_test.ps1 makes, so no content differs). Both
+        # sides must report the mismatch with the host already in a loaded world.
+        mod_list = @{
+            Save = 'squad1'; Setup = ''; Tolerance = 3.0
+            HostMods = @('KenshiCoop.mod', 'CoopTestMissing.mod')
+            PrimaryGate = 'mod_list'
+            Gating   = @('mod_list')
+            Advisory = @('coop_presence')
+            Tier = 'full'; WanVariant = $false
         }
 
         # split_interest (step 5): the host's tab leaves the bar; bar NPCs must keep

@@ -1,7 +1,7 @@
 @echo off
 REM Deploy KenshiCoop into a Kenshi install's mods folder.
 REM Usage:  scripts\deploy.cmd ["C:\path\to\Kenshi"]
-REM Defaults to the Steam install path if no argument is given.
+REM Defaults to %KENSHICOOP_HOST_DIR%, else the Steam install path.
 setlocal EnableDelayedExpansion
 
 set "REPO=%~dp0.."
@@ -10,6 +10,7 @@ set "REPO=%CD%"
 popd >nul
 
 set "KENSHI=%~1"
+if "%KENSHI%"=="" set "KENSHI=%KENSHICOOP_HOST_DIR%"
 if "%KENSHI%"=="" set "KENSHI=C:\Program Files (x86)\Steam\steamapps\common\Kenshi"
 
 REM Build config to deploy (Phase 1 build separation). Default = Harness (the

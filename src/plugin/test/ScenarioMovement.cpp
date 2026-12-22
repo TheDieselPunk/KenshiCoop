@@ -2408,6 +2408,7 @@ Scenario* makeMovementScenario(const std::string& name) {
     if (name == "leader_move")  return new LeaderMoveScenario();
     if (name == "fast_march")   return new FastMarchScenario();
     if (name == "coop_presence") return new CoopPresenceScenario();
+    if (name == "mod_list")     return new CoopPresenceScenario(); // the host's mods.cfg differs (manifest HostMods)
     if (name == "travel_parity") return new TravelParityScenario();
     if (name == "split_interest") return new SplitInterestScenario();
     if (name == "split_far")     return new SplitFarScenario();

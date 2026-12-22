@@ -185,9 +185,17 @@ function Stop-CoopKenshi {
     <#
     .SYNOPSIS
       Kill any stale Kenshi game processes from a previous (possibly crashed) run.
+    .PARAMETER Under
+      Only kill games running from these install folders, so a test run never
+      closes a game someone is playing from another install. Default: all.
     #>
-    param([int]$SettleSec = 2)
-    $stale = @(Get-Process -Name "Kenshi_x64", "kenshi_x64" -ErrorAction SilentlyContinue)
+    param([int]$SettleSec = 2, [string[]]$Under = @())
+    $roots = @($Under | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') + '\' })
+    $stale = @(Get-Process -Name "kenshi_x64" -ErrorAction SilentlyContinue | Where-Object {
+        $p = $_.Path
+        $roots.Count -eq 0 -or ($p -and @($roots | Where-Object {
+            $p.StartsWith($_, [System.StringComparison]::OrdinalIgnoreCase) }).Count -gt 0)
+    })
     if ($stale.Count -gt 0) {
         $stale | Stop-Process -Force -ErrorAction SilentlyContinue
         if ($SettleSec -gt 0) { Start-Sleep -Seconds $SettleSec }
