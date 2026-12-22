@@ -812,7 +812,7 @@ public:
     // launched state while PRESERVING: the config gates (set* levers), the
     // ownership partition (ownRanks_), and every OUTBOUND sequence counter
     // (facSeqOut_, doorSeqOut_, buildSeqOut_, bdoorSeqOut_, prodSeqOut_,
-    // speedSeqOut_, timeSeqOut_, nextEventId_/netId/dropId/pickupId/treatId)
+    // speedSeqOut_, timeSeqOut_, poolSeq_, nextEventId_/netId/dropId/pickupId/treatId)
     // - a peer that
     // did NOT reload keeps its per-sender stale-row guards, so restarting a
     // counter would make every new row look stale to it.

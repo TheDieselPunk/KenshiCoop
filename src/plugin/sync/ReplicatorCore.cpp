@@ -309,7 +309,9 @@ void Replicator::resetSession() {
     // one giant local purchase. Pending deltas die with the session they were
     // measured in.
     poolSeen_ = -1; poolSent_ = -1; poolSentMs_ = 0; poolTotal_ = -1;
-    poolSeq_ = 0; poolAcked_ = 0;
+    // poolSeq_ stays: the host keeps the last number it folded, so restarting at 1
+    // would make it skip (refund) this join's next purchases.
+    poolAcked_ = 0;
     poolPending_.clear();
     stealthPub_.clear();
     pinOwned_.clear();
