@@ -51,8 +51,7 @@ function Resolve-First([string[]]$candidates, [string]$what) {
     throw "$what not found (looked in: $($candidates -join '; '))"
 }
 $dll  = Resolve-First @(
-    (Join-Path $repoRoot "src\plugin\x64\Release\KenshiCoop.dll"),
-    (Join-Path $repoRoot "dist\mods\KenshiCoop\KenshiCoop.dll")
+    (Join-Path $repoRoot "src\plugin\x64\Release\KenshiCoop.dll")
 ) "KenshiCoop.dll"
 
 # Canonical shipped-DLL hash (Phase 1 provenance). Package from ONE DLL and

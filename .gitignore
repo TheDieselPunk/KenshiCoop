@@ -11,6 +11,7 @@ dist/*.exe
 # template) stays tracked - it is a packaging SOURCE, not an output.
 dist/*.zip
 dist/*.dll
+dist/mods/KenshiCoop/*.dll
 dist/mod-kit/
 dist/remote-kit/
 dist/KenshiCoop-remote-kit-*.zip
