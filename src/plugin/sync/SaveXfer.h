@@ -17,6 +17,7 @@
 #ifndef KENSHICOOP_SAVEXFER_H
 #define KENSHICOOP_SAVEXFER_H
 
+#include <map>
 #include <string>
 #include <vector>
 #include "../../netproto/Wire.h"
@@ -117,13 +118,52 @@ int tickWatch(unsigned int* outFiles, unsigned __int64* outBytes,
 // player id; the whole transfer goes only to them). Returns false when the
 // folder is missing/empty or the name fails saveNameSafe (nothing is queued).
 // One transfer at a time; a re-begin abandons the previous one (the join drops
-// stale xferIds).
+// stale xferIds), so callers go through XferQueue.
 bool beginSend(NetLink& net, u32 localId, const std::string& name,
                u32 targetMask = PEER_MASK_ALL);
 bool sending();
 // Pump the active transfer (call every main-loop tick; internally throttled).
 // Logs "[save] XFER-SENT ..." and returns true on the tick the DONE goes out.
 bool tickSend(NetLink& net, u32 localId);
+
+// Host: the transfers waiting their turn, plus what is needed to send one again.
+// One runs at a time, so starting another never cuts off a join that is waiting
+// for its world. A transfer that aborts, or that a join reports as failed, goes
+// back in the queue up to XFER_TRIES_MAX times.
+const int           XFER_TRIES_MAX = 3;
+const unsigned long XFER_RETRY_MS  = 2000;
+class XferQueue {
+public:
+    struct Job {
+        std::string   name;
+        u32           mask;      // joins (bit = player id)
+        int           tries;     // failed attempts so far
+        unsigned long notBefore; // retry wait (tick); 0 = now
+        bool          fallback;  // a join waits on it to load (LOAD_NACK)
+        Job() : mask(0), tries(0), notBefore(0), fallback(false) {}
+    };
+    // A save to send. Same name already waiting: one transfer serves both.
+    // fallback jobs go first.
+    void add(const std::string& name, u32 mask, bool fallback);
+    // Takes the next due job for any of 'peers' as the running one.
+    bool next(u32 peers, unsigned long now, Job* out);
+    // The running transfer was stopped because its save is being rewritten.
+    void interrupted();
+    // The running transfer aborted. false = given up.
+    bool aborted(unsigned long now);
+    // The running transfer went out completely as xferId.
+    void sent(u32 xferId);
+    // Join 'id' could not commit xferId. false = given up / nothing to resend.
+    bool failed(u32 xferId, u32 id, unsigned long now);
+    const std::string& running() const { return cur_.name; } // "" = none
+    void dropPeer(u32 id);
+    void clear();
+private:
+    bool retry(Job j, unsigned long now);
+    std::vector<Job>   jobs_;
+    Job                cur_;
+    std::map<u32, Job> sent_; // the last few, by xferId, until the acks are in
+};
 
 // ---- Receiver (join): staged, CRC-verified, atomically-committed ------------
 // Chunks arrive in order (CH_RELIABLE): BEGIN wipes + creates
@@ -174,7 +214,7 @@ int  lastAckOk();
 // Protocol 32: a coordinated LOAD supersedes any in-flight save coordination -
 // disarm the quiescence watch and abort an active send (the join drops the
 // orphaned chunks by xferId; the reloaded world's saves restart cleanly).
-void abortAll();
+void abortAll(const char* why = "superseded by coordinated load");
 
 } // namespace savexfer
 } // namespace coop

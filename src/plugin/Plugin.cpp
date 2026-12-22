@@ -150,8 +150,8 @@ struct SessionController {
     std::set<coop::u32> peers;
     // Host: joins the in-flight connect-push bake is addressed to (bit = id).
     coop::u32    bootstrapMask;
-    // Host: joins that NACKed the pending fallback transfer (bit = id).
-    coop::u32    loadXferMask;
+    // Host: save transfers waiting for their turn or for a retry.
+    coop::savexfer::XferQueue xferQueue;
     // Host: the newest LOAD_GO id sent to each join (per-join stale-NACK guard).
     std::map<coop::u32, coop::u32> goIdFor;
     // Host: the save name each join's newest LOAD_GO announced, and the last
@@ -186,7 +186,6 @@ struct SessionController {
     bool         loadSuppressOn;   // join: current suppression lever state
     coop::u32    loadIdOut;        // host: monotonic LOAD_GO id
     coop::u32    loadReqId;        // join: monotonic PKT_LOAD_REQ counter
-    std::string  loadXferPending;  // host: save awaiting post-reload transfer (NACK)
     std::string  loadAfterCommit;  // join: save to load once its transfer commits
     coop::u32    loadCommitBase;   // join: savexfer::commitSeq() at NACK time
     // Deferred-signal backstop: SaveManager::load only SETS the LOADGAME signal;
@@ -196,7 +195,7 @@ struct SessionController {
 
     SessionController()
       : gameStarted(false), gameStartTick(0), autoLoadDone(false),
-        titleFirstTick(0), peerPresent(false), bootstrapMask(0), loadXferMask(0),
+        titleFirstTick(0), peerPresent(false), bootstrapMask(0),
         worldFresh(false), hostFresh(false),
         saveReqId(0), bootstrapArmed(false),
         swapStartTick(0), swapHookTicks(0),
@@ -225,7 +224,6 @@ coop::u32&   g_swapHookTicks   = g_session.swapHookTicks;
 bool&        g_loadSuppressOn  = g_session.loadSuppressOn;
 coop::u32&   g_loadIdOut       = g_session.loadIdOut;
 coop::u32&   g_loadReqId       = g_session.loadReqId;
-std::string& g_loadXferPending = g_session.loadXferPending;
 std::string& g_loadAfterCommit = g_session.loadAfterCommit;
 coop::u32&   g_loadCommitBase  = g_session.loadCommitBase;
 DWORD&       g_loadPumpArmTick  = g_session.loadPumpArmTick;
@@ -322,7 +320,8 @@ void sessionResetForUi() {
     g_session.goNameFor.clear();
     g_session.lastGoName.clear();
     clearConnectPush();
-    g_session.loadXferMask  = 0;
+    g_session.xferQueue.clear();
+    coop::savexfer::abortAll("session reset");
     g_peerPresent = false;
     if (g_lastGw) g_repl.clearPeerReplicationState(g_lastGw, coop::OWNER_ID_ALL);
     else          g_repl.resetSession();
@@ -757,7 +756,7 @@ void processNetEvents(GameWorld* gw) {
             g_session.goIdFor.erase(id);
             g_session.goNameFor.erase(id);
             g_session.bootstrapMask &= ~coop::peerBit(id);
-            g_session.loadXferMask  &= ~coop::peerBit(id);
+            g_session.xferQueue.dropPeer(id);
         }
         // Coordinated save: lost the host = solo again; local saves must work.
         if (!g_cfg.isHost && g_cfg.saveSync && id == coop::OWNER_ID_ALL) {
@@ -836,6 +835,12 @@ void driveSaveSync() {
     for (unsigned int i = 0; i < nEdges; ++i) {
         std::string name = edges[i].name[0] ? edges[i].name : "coopresume";
         if (g_cfg.isHost) {
+            // The folder being sent is about to change: stop, and send it again
+            // once it settles, or a join would load a mix of two saves.
+            if (_stricmp(name.c_str(), g_session.xferQueue.running().c_str()) == 0) {
+                coop::savexfer::abortAll("save is being rewritten");
+                g_session.xferQueue.interrupted();
+            }
             g_savePending = name;
             rosterWrite(name);
             coop::savexfer::armWatch(name);
@@ -903,8 +908,7 @@ void driveSaveSync() {
                     if (g_savePending != g_bootstrapName) {
                         const coop::u32 others = joinMask() & ~g_session.bootstrapMask;
                         g_bootstrapName = g_savePending;
-                        if (others)
-                            coop::savexfer::beginSend(g_net, g_net.localId(), g_savePending, others);
+                        if (others) g_session.xferQueue.add(g_savePending, others, false);
                     }
                     // Connect-push: announce the freshly-baked save with a
                     // LOAD_GO instead of a blind stream. The join loads it
@@ -937,15 +941,11 @@ void driveSaveSync() {
                     clearConnectPush();
                     g_savePending.clear();
                 } else if (g_peerPresent)
-                    coop::savexfer::beginSend(g_net, g_net.localId(), g_savePending, joinMask());
+                    g_session.xferQueue.add(g_savePending, joinMask(), false);
                 else
                     coopLog("[save] no peer connected; transfer skipped");
             }
         }
-        // Paced chunk pump for an in-flight transfer.
-        if (coop::savexfer::sending())
-            coop::savexfer::tickSend(g_net, g_net.localId());
-
         // Join commit acknowledgements.
         std::deque<coop::InboundSaveAck> acks;
         g_inbound.drainSaveAcks(acks);
@@ -959,6 +959,10 @@ void driveSaveSync() {
             b[sizeof(b) - 1] = '\0';
             if (it->pkt.ok) coopLog(b); else coopErr(b);
             coop::savexfer::noteAck(it->pkt.xferId, it->pkt.ok ? 1 : 0);
+            if (!it->pkt.ok)
+                coopErr(g_session.xferQueue.failed(it->pkt.xferId, it->pkt.ownerId, GetTickCount())
+                            ? "[save] join could not store the save - sending it again"
+                            : "[save] join could not store the save - giving up");
         }
     } else {
         // Receiver half: stage, verify, commit, acknowledge (shared pump).
@@ -995,6 +999,7 @@ void driveLoadSync(GameWorld* gw) {
             // A load supersedes any in-flight save coordination.
             coop::savexfer::abortAll();
             g_savePending.clear();
+            g_session.xferQueue.clear();
             clearConnectPush(); // the GO below reaches the new joins too
             coop::LoadGoPacket go;
             memset(&go, 0, sizeof(go));
@@ -1113,25 +1118,8 @@ void driveLoadSync(GameWorld* gw) {
                       "[load] NACK id=%u name='%s' joinFp=%08x -> transfer after reload",
                       it->pkt.loadId, name, it->pkt.fingerprint);
             b[sizeof(b) - 1] = '\0'; coopLog(b);
-            g_loadXferPending = goName;
-            g_session.loadXferMask |= coop::peerBit(it->pkt.ownerId);
+            g_session.xferQueue.add(goName, coop::peerBit(it->pkt.ownerId), true);
         }
-        if (!g_loadXferPending.empty() && coop::engine::gameplayLive(gw) &&
-            !coop::savexfer::sending()) {
-            char b[144];
-            _snprintf(b, sizeof(b) - 1,
-                      "[load] starting fallback transfer name='%s'",
-                      g_loadXferPending.c_str());
-            b[sizeof(b) - 1] = '\0'; coopLog(b);
-            coop::savexfer::beginSend(g_net, g_net.localId(), g_loadXferPending,
-                                      g_session.loadXferMask ? g_session.loadXferMask : joinMask());
-            g_loadXferPending.clear();
-            g_session.loadXferMask = 0;
-        }
-        // The chunk pump normally lives in driveSaveSync; keep the fallback
-        // transfer moving even when saveSync is gated off.
-        if (!g_cfg.saveSync && coop::savexfer::sending())
-            coop::savexfer::tickSend(g_net, g_net.localId());
     } else {
         // Test-only (KENSHICOOP_FORCE_STREAM=1, join): force the missing/diverged
         // NACK branch even when our on-disk fingerprint MATCHES the host's, so a
@@ -2246,6 +2234,30 @@ void tickReplicatePublish(GameWorld* gw, bool worldLive) {
     }
 }
 
+// Host: run the queued save transfers one at a time. A new one starts only in a
+// live world (never mid-swap) and never while a save is still being written.
+void pumpSaveSend(GameWorld* gw) {
+    if (!g_cfg.isHost) return;
+    coop::savexfer::XferQueue& q = g_session.xferQueue;
+    if (!coop::savexfer::sending()) {
+        coop::savexfer::XferQueue::Job job;
+        if (!gw || coop::savexfer::watching() || !coop::engine::gameplayLive(gw) ||
+            !q.next(joinMask(), GetTickCount(), &job)) return;
+        if (job.fallback) {
+            char b[144];
+            _snprintf(b, sizeof(b) - 1, "[load] starting fallback transfer name='%s'",
+                      job.name.c_str());
+            b[sizeof(b) - 1] = '\0'; coopLog(b);
+        }
+        coop::savexfer::beginSend(g_net, g_net.localId(), job.name, job.mask);
+    }
+    if (coop::savexfer::sending() && coop::savexfer::tickSend(g_net, g_net.localId()))
+        q.sent(coop::savexfer::lastSentXferId());
+    else if (!coop::savexfer::sending())
+        coopErr(q.aborted(GetTickCount()) ? "[save] transfer failed - sending it again"
+                                          : "[save] transfer failed - giving up");
+}
+
 // Coordinated save + load (protocols 31/32) run under g_gameStarted, NOT
 // worldLive: they must keep pumping DURING a world swap (the join drains the
 // host's LOAD_GO and issues its own load; the host's fallback transfer and the
@@ -2262,6 +2274,7 @@ void tickCoordinatedSaveLoad(GameWorld* gw) {
         // fingerprint-verified join follow, SaveXfer fallback on divergence.
         if (g_cfg.loadSync)
             driveLoadSync(gw);
+        pumpSaveSend(gw);
     }
 }
 
@@ -2863,6 +2876,7 @@ void titleUpdate_hook(TitleScreen* self) {
         processNetEvents(0);
         if (g_cfg.saveSync) driveSaveSync();
         if (g_cfg.loadSync && ready) driveLoadSync(0);
+        pumpSaveSend(0);
         // F2 panel + status banner while the join waits at the menu (guarded; the
         // host's world is the destination, so we skip the config auto-load for a
         // join session).

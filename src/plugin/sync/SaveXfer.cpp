@@ -665,14 +665,95 @@ u32  lastAckXferId() { return g_lastAckXferId; }
 int  lastAckOk()     { return g_lastAckOk; }
 
 #ifndef KENSHICOOP_PROTOTEST
-void abortAll() {
+void abortAll(const char* why) {
     if (g_watchArmed) {
         g_watchArmed = false;
-        coop::logLine("[save] WATCH disarmed (superseded by coordinated load)");
+        coop::logLine((std::string("[save] WATCH disarmed (") + why + ")").c_str());
     }
-    if (g_sendActive) sendAbort("superseded by coordinated load");
+    if (g_sendActive) sendAbort(why);
 }
 #endif
+
+// ---- Transfer queue (host) -------------------------------------------------------
+
+void XferQueue::add(const std::string& name, u32 mask, bool fallback) {
+    Job j;
+    j.name = name; j.mask = mask; j.fallback = fallback;
+    for (size_t i = 0; i < jobs_.size(); ++i) {
+        if (_stricmp(jobs_[i].name.c_str(), name.c_str()) != 0) continue;
+        j.mask |= jobs_[i].mask;
+        j.fallback = j.fallback || jobs_[i].fallback;
+        jobs_.erase(jobs_.begin() + i);
+        break;
+    }
+    size_t at = jobs_.size();
+    if (j.fallback) for (at = 0; at < jobs_.size() && jobs_[at].fallback; ) ++at;
+    jobs_.insert(jobs_.begin() + at, j);
+}
+
+bool XferQueue::next(u32 peers, unsigned long now, Job* out) {
+    for (size_t i = 0; i < jobs_.size(); ) {
+        jobs_[i].mask &= peers;
+        if (jobs_[i].mask == 0) { jobs_.erase(jobs_.begin() + i); continue; }
+        if (jobs_[i].notBefore != 0 && (long)(now - jobs_[i].notBefore) < 0) { ++i; continue; }
+        cur_ = jobs_[i];
+        jobs_.erase(jobs_.begin() + i);
+        *out = cur_;
+        return true;
+    }
+    return false;
+}
+
+void XferQueue::interrupted() {
+    if (!cur_.name.empty()) add(cur_.name, cur_.mask, cur_.fallback);
+    cur_ = Job();
+}
+
+bool XferQueue::retry(Job j, unsigned long now) {
+    if (j.mask == 0 || ++j.tries >= XFER_TRIES_MAX) return false;
+    for (size_t i = 0; i < jobs_.size(); ++i) {
+        if (_stricmp(jobs_[i].name.c_str(), j.name.c_str()) != 0) continue;
+        jobs_[i].mask |= j.mask; // already waiting to go out: ride along
+        jobs_[i].fallback = jobs_[i].fallback || j.fallback;
+        if (jobs_[i].tries < j.tries) jobs_[i].tries = j.tries;
+        return true;
+    }
+    j.notBefore = now + XFER_RETRY_MS;
+    if (j.notBefore == 0) j.notBefore = 1;
+    jobs_.insert(jobs_.begin(), j);
+    return true;
+}
+
+bool XferQueue::aborted(unsigned long now) {
+    Job j = cur_;
+    cur_ = Job();
+    return retry(j, now);
+}
+
+void XferQueue::sent(u32 xferId) {
+    sent_[xferId] = cur_;
+    cur_ = Job();
+    while (sent_.size() > 8) sent_.erase(sent_.begin()); // ids only grow
+}
+
+bool XferQueue::failed(u32 xferId, u32 id, unsigned long now) {
+    std::map<u32, Job>::iterator it = sent_.find(xferId);
+    if (it == sent_.end() || !(it->second.mask & peerBit(id))) return false;
+    it->second.mask &= ~peerBit(id); // one report per join
+    Job j = it->second;
+    j.mask = peerBit(id);
+    return retry(j, now);
+}
+
+void XferQueue::dropPeer(u32 id) {
+    const u32 keep = ~peerBit(id);
+    for (size_t i = 0; i < jobs_.size(); ++i) jobs_[i].mask &= keep;
+    cur_.mask &= keep;
+    for (std::map<u32, Job>::iterator it = sent_.begin(); it != sent_.end(); ++it)
+        it->second.mask &= keep;
+}
+
+void XferQueue::clear() { jobs_.clear(); sent_.clear(); cur_ = Job(); }
 
 // ---- Receiver (join) -------------------------------------------------------------
 

@@ -1019,6 +1019,51 @@ static void testSaveXferCommitGate() {
     xferNukeDir(outerStr);
 }
 
+// ---- 3e. Save-transfer queue (host) ----------------------------------------------
+static void testXferQueue() {
+    std::printf("== save-transfer queue (order / retry / give up) ==\n");
+    savexfer::XferQueue q;
+    savexfer::XferQueue::Job j;
+    const u32 J1 = peerBit(1), J2 = peerBit(2), ALL = J1 | J2;
+
+    // An autosave during a join's world transfer waits; the next join goes first.
+    q.add("World", J1, true);
+    CHECK("queue starts the world transfer", q.next(ALL, 100, &j) && j.name == "World" && j.mask == J1);
+    q.add("autosave1", ALL, false);
+    q.add("World", J2, true);
+    q.sent(1);
+    CHECK("queue waiting join before autosave", q.next(ALL, 100, &j) && j.name == "World" && j.mask == J2);
+    q.sent(2);
+    CHECK("queue autosave last", q.next(ALL, 100, &j) && j.name == "autosave1" && j.mask == ALL);
+
+    // Aborts retry after a wait and give up in the end.
+    CHECK("queue abort retries", q.aborted(100));
+    CHECK("queue retry waits", !q.next(ALL, 100, &j));
+    CHECK("queue retry due", q.next(ALL, 100 + savexfer::XFER_RETRY_MS, &j) && j.tries == 1);
+    CHECK("queue second abort retries", q.aborted(5000));
+    CHECK("queue second retry due", q.next(ALL, 9000, &j));
+    CHECK("queue gives up", !q.aborted(9000) && !q.next(ALL, 99000, &j));
+
+    // A failed commit resends to that join only, once per report.
+    CHECK("queue failed ack resends", q.failed(1, 1, 1000));
+    CHECK("queue repeated failed ack ignored", !q.failed(1, 1, 1000));
+    CHECK("queue ack from another join ignored", !q.failed(1, 2, 1000));
+    CHECK("queue resend targets the join", q.next(ALL, 9000, &j) && j.name == "World" && j.mask == J1);
+
+    // The save is rewritten mid-transfer: same joins, no lost try; case-blind merge.
+    q.interrupted();
+    q.add("world", J2, false);
+    CHECK("queue rewritten save serves both", q.next(ALL, 9000, &j) && j.mask == ALL && j.tries == 0 && j.fallback);
+    q.sent(3);
+
+    q.add("World", J1, true);
+    q.dropPeer(1);
+    CHECK("queue drops a leaver's transfer", !q.next(ALL, 9000, &j));
+    q.add("World", J1, true);
+    q.clear();
+    CHECK("queue clear", !q.next(ALL, 9000, &j) && !q.failed(3, 1, 9000));
+}
+
 // ---- 4. Content hash (the inventory convergence key) -----------------------------
 
 static InvItemEntry makeEntry() {
@@ -1973,6 +2018,7 @@ int main() {
     testFolderFingerprint();
     testSaveXferRoundTrip();
     testSaveXferCommitGate();
+    testXferQueue();
     testContentHash();
     testModList();
     testInterp();
