@@ -3313,6 +3313,9 @@ void installEngineDetours() {
     if (g_cfg.damageGuard) {
         if (coop::engine::installDamageGuardHook()) {
             g_repl.setDamageGuard(true);
+            coopLog(coop::engine::installShotGuardHook()
+                ? "[dmg] iShotYou detour installed; ranged damage guard ON"
+                : "[dmg] FAILED to install iShotYou detour; ranged hits not guarded");
             // Join-dealt authoritative damage report (protocol 45): only the JOIN
             // reports (the HOST owns + simulates world NPCs, so its own swings land
             // natively). Enabling report mode on the join makes the guard accumulate

@@ -1326,6 +1326,54 @@ HitMaterialType __fastcall hitByMelee_hook(Character* self, CutDirection dir,
     return g_hitByMeleeOrig(self, dir, damage, who, attack, comboID);
 }
 
+// The same guard for bolts. Character::iShotYou(attacker, bolt) is the only other
+// caller of MedicalSystem::addWound: without it every crossbow and turret hit on a
+// driven body wounded both clients' copies. Its whole wound is
+// Damages(pierce = *(float*)(bolt + 0x4C), bleedMult = 2), and it always returns
+// true; on false its caller puts the bolt back in the pool (both read from the
+// 1.0.65 code, Harpoon is not in KenshiLib).
+typedef bool (__fastcall* ShotYouFn)(Character* self, Character* attacker,
+                                     Harpoon* bolt, bool onPurpose);
+ShotYouFn g_shotYouOrig = 0;
+const size_t BOLT_PIERCE_OFFSET = 0x4C;
+
+static void logShot(const char* what, Character* victim, Character* attacker, float pierce) {
+    unsigned int v[5] = { 0, 0, 0, 0, 0 }, a[5] = { 0, 0, 0, 0, 0 };
+    if (victim)   readObjectHand(static_cast<RootObject*>(victim), v);
+    if (attacker) readObjectHand(static_cast<RootObject*>(attacker), a);
+    char b[160];
+    _snprintf(b, sizeof(b) - 1, "[combat] SHOT %s victim=%u,%u attacker=%u,%u pierce=%.1f",
+              what, v[3], v[4], a[3], a[4], pierce);
+    b[sizeof(b) - 1] = '\0'; coop::logLine(b);
+}
+
+bool __fastcall shotYou_hook(Character* self, Character* attacker, Harpoon* bolt,
+                             bool onPurpose) {
+    float* pierce = bolt ? reinterpret_cast<float*>(
+                               reinterpret_cast<char*>(bolt) + BOLT_PIERCE_OFFSET) : 0;
+    if (pierce && g_damageGuarded.count(self) != 0) {
+        ++g_dmgGuardedHits;
+        const bool ours = g_combatReport && g_reportAttackers.count(attacker) != 0;
+        if (ours) { // join: the host wounds the real body from this report
+            ReportedDmg& rd = g_reportedDmg[self];
+            rd.flesh += *pierce;
+            rd.blood += *pierce * 0.5f + 2.0f;
+        }
+        logShot(ours ? "REPORTED" : "BLOCKED", self, attacker, *pierce);
+        return false;
+    }
+    // Host: a join character's copy shoots too, but its owner reports the hits that
+    // land over there. Keep the reaction (aggro, crime), drop the second wound.
+    if (pierce && !g_combatReport && attacker && self &&
+        g_damageGuarded.count(attacker) != 0 &&
+        attacker->isPlayerCharacter() && !self->isPlayerCharacter()) {
+        logShot("COPY", self, attacker, *pierce);
+        *pierce = 0.0f;
+    }
+    ++g_dmgPassedHits;
+    return g_shotYouOrig(self, attacker, bolt, onPurpose);
+}
+
 // ---- Machine work detours (2026-10-20: co-op mining yielded 2-3 ore per 1) ----
 // <Building>::operate(Character* who, float amount) is the per-frame work entry
 // a body's OPERATE_MACHINERY action calls on the machine it is posed at - the
@@ -2378,6 +2426,13 @@ void clearAiSuspend()           { g_aiSuspended.clear(); }
 void addAiSuspend(Character* c) { if (c) g_aiSuspended.insert(c); }
 unsigned int aiSuspendCount()   { return (unsigned int)g_aiSuspended.size(); }
 bool isAiSuspended(Character* c) { return c && g_aiSuspended.find(c) != g_aiSuspended.end(); }
+
+bool installShotGuardHook() {
+    intptr_t addr = KenshiLib::GetRealAddress(&Character::iShotYou);
+    if (!addr) return false;
+    return KenshiLib::AddHook(addr, (void*)&shotYou_hook,
+                              (void**)&g_shotYouOrig) == KenshiLib::SUCCESS;
+}
 
 bool installDamageGuardHook() {
     intptr_t addr = KenshiLib::GetRealAddress(&Character::_NV_hitByMeleeAttack);

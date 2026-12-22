@@ -1396,6 +1396,7 @@ void         setTaskSelectSpike(bool on);
 // Same pattern as the AI-suspend detour: pointer-compared set, rebuilt each tick
 // on the main thread, hook installed once.
 bool         installDamageGuardHook();
+bool         installShotGuardHook(); // the same guard for crossbow and turret bolts
 void         clearDamageGuard();
 void         addDamageGuard(Character* c);
 unsigned int damageGuardCount();
