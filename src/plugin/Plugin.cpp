@@ -189,6 +189,9 @@ struct SessionController {
     coop::u32    loadReqId;        // join: monotonic PKT_LOAD_REQ counter
     std::string  loadAfterCommit;  // join: save to load once its transfer commits
     coop::u32    loadCommitBase;   // join: savexfer::commitSeq() at NACK time
+    // Join: the host moved to another world and ours has not reloaded yet. What we
+    // spend, trade or hit until then belongs to the old world and is not sent.
+    bool         oldWorld;
     // Deferred-signal backstop: SaveManager::load only SETS the LOADGAME signal;
     // it can sit unconsumed mid-session. Armed on every coordinated load issue;
     // if the swap hasn't started after the grace window, pump execute() once.
@@ -201,7 +204,7 @@ struct SessionController {
         savePendingAuto(false), saveReqId(0), bootstrapArmed(false),
         swapStartTick(0), swapHookTicks(0),
         loadSuppressOn(false), loadIdOut(0), loadReqId(0),
-        loadCommitBase(0), loadPumpArmTick(0) {}
+        loadCommitBase(0), oldWorld(false), loadPumpArmTick(0) {}
 };
 SessionController g_session;
 
@@ -322,6 +325,7 @@ void sessionResetForUi() {
     g_session.lastGoName.clear();
     clearConnectPush();
     g_session.xferQueue.clear();
+    g_session.oldWorld = false;
     coop::savexfer::abortAll("session reset");
     g_peerPresent = false;
     if (g_lastGw) g_repl.clearPeerReplicationState(g_lastGw, coop::OWNER_ID_ALL);
@@ -1173,6 +1177,10 @@ void driveLoadSync(GameWorld* gw) {
                 rb[sizeof(rb) - 1] = '\0'; coopErr(rb);
                 continue;
             }
+            if (g_gameStarted && !g_session.oldWorld) {
+                g_session.oldWorld = true;
+                coopLog("[load] old world: money, trades and hits held back until the reload");
+            }
             coop::u32 fp = coop::savexfer::folderFingerprint(name);
             char b[192];
             if (!s_forceStream && fp != 0 && fp == it->pkt.fingerprint) {
@@ -1656,6 +1664,7 @@ void tickWorldSwapEdge(GameWorld* gw) {
                           "[load] WORLD-RELOAD swapMs=%lu hookTicksDuringSwap=%u",
                           (unsigned long)swapMs, (unsigned)g_swapHookTicks);
                 b[sizeof(b) - 1] = '\0'; coopLog(b);
+                g_session.oldWorld = false;
                 noteWorldLive();
                 // Session reset (protocol 32): centralized order (repl maps then
                 // inbound queues). Peer presence + suppression levers survive.
@@ -2137,12 +2146,13 @@ void tickReplicatePublish(GameWorld* gw, bool worldLive) {
         // blockXfer is on, making this (and applyTransfers below) a no-op. The
         // xferLatch_/xferDefer_ reconcile-race machinery then stays dormant (never
         // populated). KENSHICOOP_BLOCK_XFER=0 restores this replicate-the-trade path.
-        if (g_cfg.xferSync)
+        const bool oldWorld = g_session.oldWorld; // join: see SessionController
+        if (g_cfg.xferSync && !oldWorld)
             g_repl.detectAndPublishTransfers(gw, g_net, g_net.localId());
         // Protocol 60 (join): a local trade with a shop whose counters the host
         // mirrors goes back to the host as per-item counter changes. Protocol 63:
         // so does a research start's cost paid out of a mirrored research bench.
-        if (g_cfg.invSync && (g_cfg.vendorSync || g_cfg.researchSync))
+        if (g_cfg.invSync && (g_cfg.vendorSync || g_cfg.researchSync) && !oldWorld)
             g_repl.detectAndPublishVendorDeltas(gw, g_net, g_net.localId());
         if (g_cfg.invSync && g_cfg.vendorSync) {
             // Protocol 60 (host): the merchant cash of every mirrored shop.
@@ -2173,7 +2183,7 @@ void tickReplicatePublish(GameWorld* gw, bool worldLive) {
             // damage from its disrupted (position-driven) copy animation.
             if (g_cfg.isHost)
                 g_repl.applyCombatHits(gw, g_inbound);
-            else
+            else if (!oldWorld)
                 g_repl.publishCombatHits(gw, g_net, g_net.localId());
         }
         // Character stats sync (protocol 17): owner-authoritative CharStats
@@ -2192,7 +2202,7 @@ void tickReplicatePublish(GameWorld* gw, bool worldLive) {
         // total. Ordered after publishOwned so isHostRole() reflects this tick's
         // ownership partition.
         if (g_cfg.moneySync) {
-            g_repl.publishMoneyPool(replCtx(gw));
+            if (!oldWorld) g_repl.publishMoneyPool(replCtx(gw));
             g_repl.applyMoneyPool(replCtx(gw));
         }
     // Squad management sync (protocol 35): poll the roster's pointer->hand
