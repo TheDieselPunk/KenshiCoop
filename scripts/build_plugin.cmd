@@ -4,12 +4,11 @@ REM machine that has only "Windows SDK 7.1 + VC2010 SP1 compiler update" (no ful
 REM VS2010). We hand MSBuild a complete PATH/INCLUDE/LIB and UseEnv=true so it does
 REM not rely on VS2010 registry/SDK auto-detection.
 REM
-REM Prereqs (see resources/BUILD_SETUP.md):
+REM Prereqs (see docs/BUILD_SETUP.md):
 REM   - VC++ 2010 (v100) x64 compiler  (SDK 7.1 + KB2519277)
 REM   - VS2022 Build Tools (for MSBuild.exe)
 REM   - third_party/KenshiLib_deps (deps + Boost) and env vars set
-REM   - third_party/enet/enet patched for C89 (scripts/apply_enet_patch is implicit;
-REM     see third_party/enet/patches/0001-enet-c89-for-loops.patch)
+REM   - third_party/enet/enet with both patches in third_party/enet/patches applied
 setlocal
 
 REM Build configuration (Phase 1 build separation). Default = Harness, the
@@ -26,9 +25,21 @@ pushd "%REPO%" >nul
 set "REPO=%CD%"
 popd >nul
 
+REM Toolchain lookup: same order as build_prototest.cmd (standard install paths,
+REM then the portable copy in ..\kc_tc, KENSHICOOP_VS10 / KENSHICOOP_SDK71 win).
 set "VS10=C:\Program Files (x86)\Microsoft Visual Studio 10.0"
-set "VC=%VS10%\VC"
+if not exist "%VS10%\VC\bin\amd64\cl.exe" set "VS10=%REPO%\..\kc_tc\vs10"
+if defined KENSHICOOP_VS10 set "VS10=%KENSHICOOP_VS10%"
 set "SDK=C:\Program Files\Microsoft SDKs\Windows\v7.1"
+if not exist "%SDK%\Include\windows.h" set "SDK=%REPO%\..\kc_tc\sdk71"
+if defined KENSHICOOP_SDK71 set "SDK=%KENSHICOOP_SDK71%"
+set "VC=%VS10%\VC"
+if not exist "%VC%\bin\amd64\cl.exe" (
+    echo KenshiCoop build FAILED: no v100 x64 cl.exe under "%VS10%" - set KENSHICOOP_VS10
+    exit /b 1
+)
+REM MSBuild's v100 toolset files: the portable copy when none are installed.
+if not exist "%ProgramFiles(x86)%\MSBuild\Microsoft.Cpp\v4.0\Platforms\x64\PlatformToolsets\v100" if not defined VCTargetsPath10 set "VCTargetsPath10=%REPO%\..\kc_tc\msbuild\Microsoft.Cpp\v4.0\"
 set "KL=%REPO%\third_party\KenshiLib_deps"
 set "ENET=%REPO%\third_party\enet\enet\include"
 
@@ -56,4 +67,4 @@ REM UseEnv=true: use the INCLUDE/LIB/PATH above instead of registry-derived path
 REM TrackFileAccess=false: avoid Tracker.exe TRK0002 under redirected shells.
 "%MSBUILD%" "%REPO%\src\plugin\KenshiCoop.vcxproj" /p:Configuration=%CONFIG% /p:Platform=x64 /p:UseEnv=true /p:TrackFileAccess=false /nologo /v:minimal
 
-endlocal
+exit /b %ERRORLEVEL%
