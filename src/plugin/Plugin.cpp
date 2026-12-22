@@ -614,7 +614,9 @@ void applySquadNames(GameWorld* gw) {
 
 // ---- Mod-list check -----------------------------------------------------------
 // Different mods load different worlds, which then diverge with no other sign.
-// The host and each join swap lists on connect, and each side warns its player.
+// A join sends its list on connect, the host answers with its own, and each side
+// warns its player. Answering (instead of sending on the host's connect edge, which
+// waits for its world) lets the check run while the host is still at the main menu.
 // The active mods, from the file Kenshi loaded them from (the working directory
 // is the game folder). False = unreadable, which is not the same as no mods.
 bool readActiveMods(std::string& out) {
@@ -639,6 +641,7 @@ void modListDrainInbound() {
     g_inbound.drainModLists(in);
     for (std::deque<coop::InboundModList>::iterator it = in.begin(); it != in.end(); ++it) {
         std::string text;
+        if (g_cfg.isHost) modListSend(coop::peerBit(it->ownerId));
         if (!readActiveMods(text)) continue;
         const std::vector<std::string> ours = coop::modlist::parse(text), theirs = coop::modlist::parse(it->text);
         char who[32];
@@ -684,8 +687,7 @@ void processNetEvents(GameWorld* gw) {
         const bool hostLink = !g_cfg.isHost && id == 0;
         g_session.peers.insert(id);
         g_peerPresent = true;
-        g_modWarn.erase(id);
-        if (g_cfg.isHost || hostLink) modListSend(coop::peerBit(id));
+        if (hostLink) modListSend(coop::peerBit(id));
         // The join learns its player id from WELCOME: own exactly that squad tab.
         if (hostLink) {
             coop::resolveOwnRanksForPlayer(g_cfg.ownRanks, g_net.localId(), g_cfg.ownRanksFromEnv);
@@ -1504,7 +1506,7 @@ void coopPanelDrive(bool atTitle) {
 
     std::string modWarning;
     for (std::map<coop::u32, std::string>::const_iterator it = g_modWarn.begin(); it != g_modWarn.end(); ++it)
-        modWarning += (modWarning.empty() ? "" : "\n") + it->second;
+        if (!g_cfg.isHost || g_net.peerConnected(it->first)) modWarning += (modWarning.empty() ? "" : "\n") + it->second;
     ps.modWarning = modWarning.empty() ? (const char*)0 : modWarning.c_str();
     if (coop::engine::coopPanelIsOpen()) g_modWarnSeen = true;
 
@@ -2855,6 +2857,7 @@ void titleUpdate_hook(TitleScreen* self) {
     // Co-op panel (F2) at the main menu for the HOST / offline case: lets a user
     // toggle ONLINE and paste a Steam ID before any save is loaded. Guarded
     // because the title-screen GUI stack is otherwise unexercised.
+    if (g_net.isRunning()) modListDrainInbound();
     coopPanelDriveSeh();
 
     if (g_autoLoadDone || g_cfg.save.empty()) return;
