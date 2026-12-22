@@ -31,8 +31,7 @@ automatically.
 ```
 src/plugin/       The KenshiCoop plugin (net, sync/replication, engine facade, scenarios)
 src/netproto/     Shared wire-protocol headers (plain C++03, compiled by everything)
-src/nettest/      Standalone ENet console app (transport de-risking)
-src/netsim/       Protocol simulator
+src/netsim/       Bad-connection simulator (UDP relay for -Wan test runs)
 src/prototest/    Wire-protocol unit tests
 src/tunneltest/   Steam-tunnel socket-hook tests
 scripts/          Build, deploy, session, and automated-test tooling (PowerShell)
@@ -62,7 +61,7 @@ only needed for LAN / direct-UDP games.)
 
 ### 1. Install the mod
 
-Grab `KenshiCoop-kit-v0.57.3.zip` from the
+Grab `KenshiCoop-kit-v0.59.1.zip` from the
 [latest release](https://github.com/Savas07/KenshiCoop/releases/latest) and
 unzip it anywhere (every player). You do not need to clone this repository -
 but if you did, the same kit is in [dist/mod-kit](dist/mod-kit).

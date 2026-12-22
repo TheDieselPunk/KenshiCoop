@@ -6,9 +6,7 @@
 // in BOTH directions - connection handshake, reliable channel, unreliable
 // channel, all packet families alike.
 //
-// This is the crucial difference from the in-plugin KENSHICOOP_NETSIM_* sim
-// (which delays/drops only received ENTITY batches, above ENet): here the loss
-// happens BELOW ENet, so ENet's real retransmission/ordering machinery is
+// The loss happens BELOW ENet, so ENet's real retransmission/ordering machinery is
 // engaged - a dropped reliable datagram is genuinely re-sent and arrives LATE,
 // which is exactly the behaviour a real internet link produces and the thing
 // loopback runs could never exercise. Jitter naturally reorders datagrams.

@@ -367,7 +367,6 @@ function Set-CoopEnv {
     }
     # Host-only setup/re-arm scene.
     $env:KENSHICOOP_SETUP = if ($Mode -eq "host") { $Setup } else { "" }
-    # Legacy in-plugin WAN sim (both clients; entities only).
     # Fake wall-clock skew: JOIN only (the host is the reference clock).
     $env:KENSHICOOP_FAKE_CLOCK_SKEW_MS = if ($Mode -eq "join") { "$FakeClockSkewMs" } else { "0" }
     # Peer-ready arming fallback (0 = legacy immediate arming; spike runs).

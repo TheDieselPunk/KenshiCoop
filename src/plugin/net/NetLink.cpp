@@ -1126,10 +1126,8 @@ void NetLink::threadLoop() {
                             }
                         }
                     } else if (type == PKT_EVENT) {
-                        // Reliable transition. Delivered immediately (NOT through the
-                        // WAN-sim delay buffer): the sim models unreliable-batch loss,
-                        // while the whole point of the reliable channel is that these
-                        // survive that loss - so we honour their guaranteed delivery.
+                        // Reliable transition. The reliable channel is what makes
+                        // it survive unreliable-batch loss.
                         EventPacket evp;
                         if (readPacket(ev.packet->data, (unsigned)ev.packet->dataLength, &evp)
                             && inbound_) {
@@ -1137,8 +1135,7 @@ void NetLink::threadLoop() {
                         }
                     } else if (type == PKT_INV_SNAPSHOT) {
                         // Reliable container-contents snapshot (Phase 4a). Like
-                        // PKT_EVENT, delivered immediately (not through the WAN-sim
-                        // delay buffer): it rides the reliable channel precisely so a
+                        // PKT_EVENT, it rides the reliable channel precisely so a
                         // content change survives unreliable-batch loss.
                         const unsigned len = (unsigned)ev.packet->dataLength;
                         if (len >= sizeof(InvSnapshotHeader) && inbound_) {
@@ -1157,9 +1154,8 @@ void NetLink::threadLoop() {
                             }
                         }
                     } else if (type == PKT_WORLD_ITEM) {
-                        // Reliable world-item snapshot (Phase W1). Delivered immediately
-                        // (not through the WAN-sim delay buffer), like the inventory
-                        // snapshot - it rides the reliable channel so a ground-item
+                        // Reliable world-item snapshot (Phase W1). Like the inventory
+                        // snapshot, it rides the reliable channel so a ground-item
                         // change survives unreliable-batch loss.
                         const unsigned len = (unsigned)ev.packet->dataLength;
                         if (len >= sizeof(WorldItemSnapshotHeader) && inbound_) {
@@ -1229,8 +1225,7 @@ void NetLink::threadLoop() {
                             }
                         }
                     } else if (type == PKT_WORLD_DROP) {
-                        // Reliable conservation drop intent (Phase W2). Delivered immediately
-                        // (not via the WAN-sim buffer) like the other reliable packets.
+                        // Reliable conservation drop intent (Phase W2).
                         WorldDropPacket wdp;
                         if (readPacket(ev.packet->data, (unsigned)ev.packet->dataLength, &wdp)
                             && inbound_) {
@@ -1702,7 +1697,7 @@ void NetLink::threadLoop() {
 
         // Drain + send any queued reliable events on CH_RELIABLE. ENet guarantees
         // delivery + ordering on that channel, so these survive the unreliable-batch
-        // loss the WAN sim injects (the reliability proof the death oracle checks).
+        // loss (the reliability proof the death oracle checks under -Wan).
         std::vector<EventPacket> events;
         EnterCriticalSection(&outCs_);
         events.swap(outEvents_);

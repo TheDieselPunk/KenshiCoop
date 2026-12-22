@@ -44,9 +44,9 @@ reproduces on a build without the change under test. Scenario names refer to
   - The host's Fuu is census-parked on the join 500-1100 u off, in the two slot-1
     runs only. The furniture events match on both sides in all six runs, so the
     "Fuu stays in furniture" report did not recur.
-- **Test saves drift.** Every run's session start writes the world back into
-  the save it loaded (the host saves for the save transfer), and nothing
-  restores the fixtures. `bedcage1` no longer has a bed or cage within 60 u of
+- **Some test saves are stale.** `run_test.ps1` restores the fixtures from
+  `resources/coop_saves` before each run, but the stored copies themselves no
+  longer fit: `bedcage1` no longer has a bed or cage within 60 u of
   the host's leader: `bed_put`, `cage_put` and `cage_peer_sync` fail with
   `author put never landed` on 0.59.0's code too
   (runs 20261024_012208 and _012210_s2). `pole_put` fails the same way on
