@@ -134,24 +134,42 @@ variables override it; `src/plugin/core/Config.cpp` is the full list.
 
 ## Part D - Two-client tests on one PC
 
-**Back up your saves first.** `run_test.ps1` restores fixture saves over
-`%LOCALAPPDATA%\kenshi\save\<name>` with `robocopy /MIR`, and sessions bake the
-live world over the loaded save. `sync_save.cmd` and `run_test.ps1 -Sync` mirror
-the host's saves over the join install's. Fixture names (`c`, `sync`, `camp`, ...)
-are the folders in `fixtures/saves`. The scripts also kill running Kenshi
-processes.
+The runner needs no mouse or keyboard: it gets past the launcher, runs a scripted
+scenario in both games, takes screenshots and judges the logs. The game windows
+are visible but hand the focus back.
+
+Use two copies of the game, so tests never touch the install you play on:
 
 ```bash
-cmd //c scripts\\setup_join_install.cmd "G:\\SteamLibrary\\steamapps\\common\\Kenshi"  # once; copies the whole game
-cmd //c scripts\\build_plugin.cmd
-cmd //c scripts\\deploy.cmd "G:\\SteamLibrary\\steamapps\\common\\Kenshi"
-powershell -ExecutionPolicy Bypass -File scripts/run_test.ps1 -Scenario coop_presence \
-  -HostDir "G:\\SteamLibrary\\steamapps\\common\\Kenshi"
+G="G:\\SteamLibrary\\steamapps\\common\\Kenshi"
+cmd //c scripts\\setup_join_install.cmd "$G"                                  # -> %USERPROFILE%\Kenshi-Join
+cmd //c scripts\\setup_join_install.cmd "$G" "%USERPROFILE%\\Kenshi-Host"
 ```
 
-`dev_cycle.ps1` does build, deploy and test in one go, but only with Kenshi in
-the default `C:` Steam path. `regress.ps1 -Tier smoke|full` runs the suite.
-Results land in `tools/test-runs/<stamp>/`; the exit code is 0 on PASS.
+About 12 GB each. Both `settings.cfg` files must contain `User save location=1`:
+the games then use `%LOCALAPPDATA%\kenshi\save` instead of `<install>\save`. The
+setup script adds it only if `settings.cfg` already exists, so start each copy
+once and run it again, or add the line by hand. Enable KenshiCoop in both copies.
+
+Then, in PowerShell:
+
+```powershell
+$env:KENSHICOOP_HOST_DIR = "$env:USERPROFILE\Kenshi-Host"    # default: the C: Steam path
+cmd /c scripts\build_plugin.cmd
+cmd /c scripts\deploy.cmd
+powershell -ExecutionPolicy Bypass -File scripts\run_test.ps1 -Scenario coop_presence
+powershell -ExecutionPolicy Bypass -File scripts\regress.ps1 -Tier smoke -SkipBuild
+```
+
+- A scenario takes about 2 minutes. `regress.ps1` without `-SkipBuild` builds and
+  deploys first; `dev_cycle.ps1` does build, deploy and one test.
+- Results land in `tools/test-runs/<stamp>/`; the exit code is 0 on PASS.
+- `run_test.ps1` restores fixture saves over `%LOCALAPPDATA%\kenshi\save\<name>`
+  with `robocopy /MIR`. If your own game keeps its saves there, **back them up
+  first**. Fixture names (`c`, `sync`, `camp`, ...) are the folders in
+  `fixtures/saves`.
+- A run closes games started from the two test copies, no others. It refuses to
+  start while another Kenshi is running.
 
 ## Part E - Scenarios
 
