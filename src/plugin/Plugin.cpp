@@ -303,6 +303,14 @@ void warnIfNoPortraits(const std::string& name) {
 // a fixed order; centralizing them keeps that order from drifting between the
 // several edges that each need one.
 
+// Host: forget the connect-push bake. Left armed, every later joiner would wait
+// on a save that never settles.
+void clearConnectPush() {
+    g_bootstrapArmed = false;
+    g_bootstrapName.clear();
+    g_session.bootstrapMask = 0;
+}
+
 // UI connect/disconnect teardown: the world is live (reconnect/disconnect from
 // within a running game), so despawn our minted NPC + world-item proxies before
 // clearing the maps - else a reconnect leaves orphaned duplicates or bakes them
@@ -313,7 +321,7 @@ void sessionResetForUi() {
     g_session.goIdFor.clear();
     g_session.goNameFor.clear();
     g_session.lastGoName.clear();
-    g_session.bootstrapMask = 0;
+    clearConnectPush();
     g_session.loadXferMask  = 0;
     g_peerPresent = false;
     if (g_lastGw) g_repl.clearPeerReplicationState(g_lastGw, coop::OWNER_ID_ALL);
@@ -360,8 +368,10 @@ void armConnectPush(coop::u32 targetMask) {
     _snprintf(b, sizeof(b) - 1,
               "[boot] baking save '%s' to push to join on connect", name.c_str());
     b[sizeof(b) - 1] = '\0'; coopLog(b);
-    if (!coop::engine::saveGameAs(name))
+    if (!coop::engine::saveGameAs(name)) {
         coopErr("[boot] connect-push save FAILED to issue");
+        clearConnectPush();
+    }
 }
 
 // Bitmask of every connected join (host side).
@@ -886,7 +896,16 @@ void driveSaveSync() {
                           rc == 1 ? "settled" : "timeout", g_savePending.c_str(),
                           files, bytes, waited);
                 b[sizeof(b) - 1] = '\0'; coopLog(b);
-                if (g_bootstrapArmed && g_savePending == g_bootstrapName) {
+                if (g_bootstrapArmed) {
+                    // One watch at a time: a save under another name (autosave)
+                    // during the bake replaced it. That save is just as fresh,
+                    // so it becomes the push; the other joins get it as usual.
+                    if (g_savePending != g_bootstrapName) {
+                        const coop::u32 others = joinMask() & ~g_session.bootstrapMask;
+                        g_bootstrapName = g_savePending;
+                        if (others)
+                            coop::savexfer::beginSend(g_net, g_net.localId(), g_savePending, others);
+                    }
                     // Connect-push: announce the freshly-baked save with a
                     // LOAD_GO instead of a blind stream. The join loads it
                     // directly if its on-disk copy matches the fingerprint;
@@ -908,7 +927,6 @@ void driveSaveSync() {
                             g_session.goNameFor[k] = g_bootstrapName;
                         }
                     g_session.lastGoName = g_bootstrapName;
-                    g_session.bootstrapMask = 0;
                     g_loadPumpArmTick = GetTickCount();
                     char b2[192];
                     _snprintf(b2, sizeof(b2) - 1,
@@ -916,8 +934,7 @@ void driveSaveSync() {
                               go.loadId, g_bootstrapName.c_str(), go.fingerprint);
                     b2[sizeof(b2) - 1] = '\0'; coopLog(b2);
                     warnIfNoPortraits(g_bootstrapName);
-                    g_bootstrapArmed = false;
-                    g_bootstrapName.clear();
+                    clearConnectPush();
                     g_savePending.clear();
                 } else if (g_peerPresent)
                     coop::savexfer::beginSend(g_net, g_net.localId(), g_savePending, joinMask());
@@ -978,6 +995,7 @@ void driveLoadSync(GameWorld* gw) {
             // A load supersedes any in-flight save coordination.
             coop::savexfer::abortAll();
             g_savePending.clear();
+            clearConnectPush(); // the GO below reaches the new joins too
             coop::LoadGoPacket go;
             memset(&go, 0, sizeof(go));
             go.type        = (coop::u8)coop::PKT_LOAD_GO;
