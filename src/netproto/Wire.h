@@ -94,7 +94,9 @@ enum PacketType {
     PKT_VENDOR_CASH      = 53,// RELIABLE merchant cash at a mirrored counter (host -> joins, protocol 60); VendorCashPacket
     PKT_NATIVE_TAKEN     = 54,// RELIABLE save-native ground item picked up (any -> all, protocol 61); NativeTakenPacket
     PKT_JOIN_STATE       = 55,// RELIABLE squad name / faction name / permanent-job row (protocol 64); JoinStatePacket
-    PKT_TRADE            = 56 // RELIABLE trader lock + shop hand-over (protocol 65); TradeHeader + InvItemEntry tail
+    PKT_TRADE            = 56,// RELIABLE trader lock + shop hand-over (protocol 65); TradeHeader + InvItemEntry tail
+    // No version bump: a build without it ignores the unknown type.
+    PKT_MODLIST          = 57 // RELIABLE sender's active mods (host <-> join, on connect); ModListHeader + text
 };
 
 // One-shot transition events carried on the RELIABLE channel. Continuous state
@@ -185,6 +187,16 @@ struct RosterPacket {
     u32                playerId; // 0 = host
     unsigned long long steamId;  // 0 = no Steam identity (LAN)
     char               name[48]; // UTF-8 persona name ('\0'-padded)
+};
+
+// The sender's active mod list, exchanged between the host and each join on
+// connect so both can warn when they differ (ModList.h).
+// Layout: [ModListHeader][data\mods.cfg text[dataLen]].
+const u32 MODLIST_DATA_MAX = 64u * 1024u;
+struct ModListHeader {
+    u8  type;    // = PKT_MODLIST
+    u32 ownerId; // network player id of the sender
+    u32 dataLen; // text bytes that follow (<= MODLIST_DATA_MAX)
 };
 
 // A reliable one-shot transition. 'subject' is the hand the event happened TO; the

@@ -214,6 +214,7 @@ public:
     void queueLoadGo(const LoadGoPacket& pkt, u32 targetMask = PEER_MASK_ALL);
     // Host, MAIN thread: one roster row (protocol 59) to the joins in targetMask.
     void queueRoster(const RosterPacket& pkt, u32 targetMask = PEER_MASK_ALL);
+    void queueModList(const std::string& text, u32 targetMask);
     void queueLoadReq(const LoadReqPacket& pkt);
     void queueLoadNack(const LoadNackPacket& pkt);
 
@@ -400,6 +401,8 @@ private:
     std::vector<OutLoadGo>       outLoadGo_;
     struct OutRoster { RosterPacket pkt; u32 mask; };
     std::vector<OutRoster>       outRoster_;
+    struct OutModList { std::string text; u32 mask; };
+    std::vector<OutModList>      outModList_;
     std::vector<LoadReqPacket>   outLoadReq_;
     std::vector<LoadNackPacket>  outLoadNack_;
 

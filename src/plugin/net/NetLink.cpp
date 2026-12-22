@@ -349,6 +349,11 @@ void NetLink::queueRoster(const RosterPacket& pkt, u32 targetMask) {
     pushLocked(outCs_, outRoster_, r);
 }
 
+void NetLink::queueModList(const std::string& text, u32 targetMask) {
+    OutModList m; m.text = text; m.mask = targetMask;
+    pushLocked(outCs_, outModList_, m);
+}
+
 void NetLink::queueLoadReq(const LoadReqPacket& pkt) { pushLocked(outCs_, outLoadReq_, pkt); }
 
 void NetLink::queueLoadNack(const LoadNackPacket& pkt) { pushLocked(outCs_, outLoadNack_, pkt); }
@@ -648,6 +653,7 @@ int ownerIdOffset(u8 type) {
     case PKT_DEED:              return (int)offsetof(DeedPacket, ownerId);
     case PKT_FIXTURE:           return (int)offsetof(FixturePacket, ownerId);
     case PKT_CHARGEN:           return (int)offsetof(CharGenHeader, ownerId);
+    case PKT_MODLIST:           return (int)offsetof(ModListHeader, ownerId);
     case PKT_BUILD_PLACE:       return (int)offsetof(BuildPlacePacket, ownerId);
     case PKT_BUILD_STATE:       return (int)offsetof(BuildStatePacket, ownerId);
     case PKT_BUILD_DOOR:        return (int)offsetof(BuildDoorPacket, ownerId);
@@ -1589,6 +1595,15 @@ void NetLink::threadLoop() {
                             rp.name[sizeof(rp.name) - 1] = '\0';
                             inbound_->pushRoster(rp);
                         }
+                    } else if (type == PKT_MODLIST) {
+                        // A peer's active mods, for the mismatch warning.
+                        ModListHeader mh;
+                        if (readPacket(ev.packet->data, rxLen, &mh) && inbound_
+                            && mh.dataLen <= MODLIST_DATA_MAX
+                            && rxLen >= sizeof(mh) + mh.dataLen) {
+                            inbound_->pushModList(mh.ownerId,
+                                                  (const char*)ev.packet->data + sizeof(mh), mh.dataLen);
+                        }
                     } else if (type == PKT_LOAD_GO) {
                         // Reliable coordinated-load order (protocol 32, host -> join).
                         LoadGoPacket lg;
@@ -2341,11 +2356,13 @@ void NetLink::threadLoop() {
         // do not queue behind - or ahead of - live game events.
         std::vector<OutLoadGo>      loadGos;
         std::vector<OutRoster>      rosters;
+        std::vector<OutModList>     modLists;
         std::vector<LoadReqPacket>  loadReqs;
         std::vector<LoadNackPacket> loadNacks;
         EnterCriticalSection(&outCs_);
         loadGos.swap(outLoadGo_);
         rosters.swap(outRoster_);
+        modLists.swap(outModList_);
         loadReqs.swap(outLoadReq_);
         loadNacks.swap(outLoadNack_);
         LeaveCriticalSection(&outCs_);
@@ -2358,6 +2375,15 @@ void NetLink::threadLoop() {
             ENetPacket* out = enet_packet_create(&rosters[i].pkt, sizeof(RosterPacket),
                                                  ENET_PACKET_FLAG_RELIABLE);
             sendOut(out, CH_BULK, rosters[i].mask);
+        }
+        for (size_t i = 0; i < modLists.size(); ++i) {
+            const std::string& t = modLists[i].text;
+            ModListHeader mh;
+            mh.type = (u8)PKT_MODLIST; mh.ownerId = (u32)myId_; mh.dataLen = (u32)t.size();
+            ENetPacket* out = enet_packet_create(0, sizeof(mh) + t.size(), ENET_PACKET_FLAG_RELIABLE);
+            std::memcpy(out->data, &mh, sizeof(mh));
+            if (!t.empty()) std::memcpy(out->data + sizeof(mh), t.data(), t.size());
+            sendOut(out, CH_BULK, modLists[i].mask);
         }
         for (size_t i = 0; i < loadReqs.size(); ++i) {
             ENetPacket* out = enet_packet_create(&loadReqs[i], sizeof(LoadReqPacket),

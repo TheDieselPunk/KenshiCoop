@@ -375,6 +375,12 @@ struct InboundRoster {
     RosterPacket pkt;
 };
 
+// One received mod list (PKT_MODLIST).
+struct InboundModList {
+    u32         ownerId;
+    std::string text;
+};
+
 // One received join load request (protocol 32, host side): the join's player
 // pressed load (suppressed locally); the host arbitrates.
 struct InboundLoadReq {
@@ -775,6 +781,11 @@ public:
         InboundRoster r; r.pkt = pkt;
         EnterCriticalSection(&cs_); roster_.push_back(r); LeaveCriticalSection(&cs_);
     }
+    // NET thread: a peer's active mod list.
+    void pushModList(u32 ownerId, const char* text, u32 len) {
+        InboundModList m; m.ownerId = ownerId; m.text.assign(text, len);
+        EnterCriticalSection(&cs_); modList_.push_back(m); LeaveCriticalSection(&cs_);
+    }
     void pushLoadReq(u32 ownerId, const LoadReqPacket& pkt) {
         InboundLoadReq lr; lr.ownerId = ownerId; lr.pkt = pkt;
         EnterCriticalSection(&cs_); loadReq_.push_back(lr); LeaveCriticalSection(&cs_);
@@ -936,6 +947,9 @@ public:
     void drainRosters(std::deque<InboundRoster>& out) {
         EnterCriticalSection(&cs_); out.swap(roster_); LeaveCriticalSection(&cs_);
     }
+    void drainModLists(std::deque<InboundModList>& out) {
+        EnterCriticalSection(&cs_); out.swap(modList_); LeaveCriticalSection(&cs_);
+    }
     void drainLoadReqs(std::deque<InboundLoadReq>& out) {
         EnterCriticalSection(&cs_); out.swap(loadReq_); LeaveCriticalSection(&cs_);
     }
@@ -1046,6 +1060,7 @@ private:
     SessionQ<InboundSaveAck>       saveAck_;
     SessionQ<InboundLoadGo>        loadGo_;
     std::deque<InboundRoster>      roster_;  // not a world-state queue: survives reloads
+    std::deque<InboundModList>     modList_; // likewise
     SessionQ<InboundLoadReq>       loadReq_;
     SessionQ<InboundLoadNack>      loadNack_;
 

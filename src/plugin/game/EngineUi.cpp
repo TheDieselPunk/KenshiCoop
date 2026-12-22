@@ -576,6 +576,7 @@ unsigned int panelHash(const CoopPanelState* st) {
     h = fnv(h, &st->peerSteamId, sizeof(st->peerSteamId));
     h = fnvStr(h, st->detail);
     h = fnvStr(h, st->transferDetail);
+    h = fnvStr(h, st->modWarning);
     h = fnvStr(h, st->inviteStatus);
     for (int i = 0; i < st->friendCount; ++i) {
         const CoopPanelFriend& f = st->friends[i];
@@ -916,6 +917,15 @@ void coopPanelTick(const CoopPanelState* st, const CoopPanelActions* act) {
         std::string transfer = st->transferDetail ? std::string(st->transferDetail)
                                                    : std::string();
         RowList rl;
+        if (st->modWarning) {
+            const std::string w = st->modWarning;
+            for (size_t at = 0, end; at < w.size(); at = end + 1) {
+                end = w.find('\n', at);
+                if (end == std::string::npos) end = w.size();
+                rl.line("mods", w.substr(at, end - at), true);
+            }
+            rl.space();
+        }
         if (g_panel.advanced) buildAdvancedRows(st, rl, transfer);
         else                  buildSimpleRows(st, rl, transfer);
         std::string title = "Co-op Session  v" KENSHICOOP_VERSION "    -    F2 to close";

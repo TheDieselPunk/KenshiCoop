@@ -51,6 +51,7 @@ struct CoopPanelState {
     // while a join receives the host's world (e.g. "Streaming host world... 42%
     // (3.1/7.4 MB)"). Set by coopPanelDrive, rendered in dbgVal.
     const char*        transferDetail;
+    const char*        modWarning;   // mod lists differ: one line per row (null = none)
     bool               inWorld;      // a game is loaded (hosting needs one)
     int                playerCount;  // players in the session incl. us (1 = alone)
     bool               steamInvites; // Steam lobby/invite layer is up

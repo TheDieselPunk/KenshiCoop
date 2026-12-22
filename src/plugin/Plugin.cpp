@@ -45,6 +45,7 @@
 #include "game/EngineScenario.h" // Phase 5a: auto-bake scene builders
 #include "sync/Replicator.h"
 #include "sync/SaveXfer.h"
+#include "../netproto/ModList.h"
 #ifdef KENSHICOOP_HARNESS
 #include "test/Scenario.h" // scenario runner: Harness/Debug builds only (Phase 1)
 #endif
@@ -210,6 +211,9 @@ DWORD&       g_gameStartTick   = g_session.gameStartTick;
 bool&        g_autoLoadDone    = g_session.autoLoadDone;
 DWORD&       g_titleFirstTick  = g_session.titleFirstTick;
 bool&        g_peerPresent     = g_session.peerPresent;
+// Mod-list check (modListDrainInbound).
+std::map<coop::u32, std::string> g_modWarn;     // peer id -> warning lines ('\n'-separated)
+bool                             g_modWarnSeen; // the player opened F2: drop the banner
 bool&        g_worldFresh      = g_session.worldFresh;
 bool&        g_hostFresh       = g_session.hostFresh;
 std::string& g_savePending     = g_session.savePending;
@@ -307,6 +311,7 @@ void warnIfNoPortraits(const std::string& name) {
 // into the next save. Falls back to a plain map reset if no world has ticked yet.
 void sessionResetForUi() {
     g_session.peers.clear();
+    g_modWarn.clear();
     g_session.goIdFor.clear();
     g_session.goNameFor.clear();
     g_session.lastGoName.clear();
@@ -607,6 +612,58 @@ void applySquadNames(GameWorld* gw) {
     }
 }
 
+// ---- Mod-list check -----------------------------------------------------------
+// Different mods load different worlds, which then diverge with no other sign.
+// The host and each join swap lists on connect, and each side warns its player.
+// The active mods, from the file Kenshi loaded them from (the working directory
+// is the game folder). False = unreadable, which is not the same as no mods.
+bool readActiveMods(std::string& out) {
+    out.clear();
+    FILE* f = fopen("data\\mods.cfg", "rb");
+    if (!f) return false;
+    char buf[4096];
+    for (size_t n; (n = fread(buf, 1, sizeof(buf), f)) > 0; ) out.append(buf, n);
+    const bool ok = !ferror(f) && out.size() <= coop::MODLIST_DATA_MAX;
+    fclose(f);
+    return ok;
+}
+
+void modListSend(coop::u32 mask) {
+    std::string text;
+    if (!readActiveMods(text)) { coopLog("[mods] cannot read data\\mods.cfg - mod lists not compared"); return; }
+    g_net.queueModList(text, mask);
+}
+
+void modListDrainInbound() {
+    std::deque<coop::InboundModList> in;
+    g_inbound.drainModLists(in);
+    for (std::deque<coop::InboundModList>::iterator it = in.begin(); it != in.end(); ++it) {
+        std::string text;
+        if (!readActiveMods(text)) continue;
+        const std::vector<std::string> ours = coop::modlist::parse(text), theirs = coop::modlist::parse(it->text);
+        char who[32];
+        if (it->ownerId == 0) strcpy(who, "the host");
+        else _snprintf(who, sizeof(who) - 1, "player %u", (unsigned)it->ownerId);
+        who[sizeof(who) - 1] = '\0';
+        char b[128];
+        _snprintf(b, sizeof(b) - 1, "[mods] %s has %u active mod(s), we have %u: ", who,
+                  (unsigned)theirs.size(), (unsigned)ours.size());
+        b[sizeof(b) - 1] = '\0';
+        const std::vector<std::string> full = coop::modlist::describe(ours, theirs, 50);
+        if (full.empty()) {
+            g_modWarn.erase(it->ownerId);
+            coopLog((std::string(b) + "match").c_str());
+            continue;
+        }
+        for (size_t i = 0; i < full.size(); ++i) coopLog((std::string(b) + "MISMATCH - " + full[i]).c_str());
+        std::string w = std::string("WARNING: your mods don't match ") + who + "'s. Expect desyncs.";
+        const std::vector<std::string> brief = coop::modlist::describe(ours, theirs, 3);
+        for (size_t i = 0; i < brief.size(); ++i) w += "\n" + brief[i];
+        g_modWarn[it->ownerId] = w;
+        g_modWarnSeen = false;
+    }
+}
+
 // Drain peer connect/leave events and surface a single game-thread confirmation
 // per event. The net thread already logs the handshake; this proves the event
 // reached the game thread cleanly (and is where later stages spawn/sweep).
@@ -627,6 +684,8 @@ void processNetEvents(GameWorld* gw) {
         const bool hostLink = !g_cfg.isHost && id == 0;
         g_session.peers.insert(id);
         g_peerPresent = true;
+        g_modWarn.erase(id);
+        if (g_cfg.isHost || hostLink) modListSend(coop::peerBit(id));
         // The join learns its player id from WELCOME: own exactly that squad tab.
         if (hostLink) {
             coop::resolveOwnRanksForPlayer(g_cfg.ownRanks, g_net.localId(), g_cfg.ownRanksFromEnv);
@@ -661,8 +720,10 @@ void processNetEvents(GameWorld* gw) {
         if (g_cfg.isHost && g_cfg.saveSync && g_gameStarted)
             armConnectPush(coop::peerBit(id));
     }
+    modListDrainInbound();
     for (std::deque<coop::u32>::iterator it = leaves.begin(); it != leaves.end(); ++it) {
         const coop::u32 id = *it;
+        if (id == coop::OWNER_ID_ALL) g_modWarn.clear(); else g_modWarn.erase(id);
         char b[64];
         _snprintf(b, sizeof(b) - 1, "handshake: peer left id=%u", (unsigned)id);
         b[sizeof(b) - 1] = '\0';
@@ -1441,6 +1502,12 @@ void coopPanelDrive(bool atTitle) {
     }
     ps.transferDetail = transfer.empty() ? (const char*)0 : transfer.c_str();
 
+    std::string modWarning;
+    for (std::map<coop::u32, std::string>::const_iterator it = g_modWarn.begin(); it != g_modWarn.end(); ++it)
+        modWarning += (modWarning.empty() ? "" : "\n") + it->second;
+    ps.modWarning = modWarning.empty() ? (const char*)0 : modWarning.c_str();
+    if (coop::engine::coopPanelIsOpen()) g_modWarnSeen = true;
+
     // Online friends for the Invite / Join lists (names point into the invite
     // layer's cache, valid until its next refresh - i.e. for this tick).
     static std::vector<coop::engine::CoopPanelFriend> s_friends;
@@ -1468,8 +1535,12 @@ void coopPanelDrive(bool atTitle) {
     // shows it again for debugging. Session status stays in the lobby + F2 panel.
     static int s_banner = -1;
     if (s_banner < 0) { const char* e = getenv("KENSHICOOP_BANNER"); s_banner = (e && e[0] == '1') ? 1 : 0; }
-    coop::engine::coopOverlayTick(detail.c_str(), ostate,
-                                  s_banner == 1 && (g_net.isRunning() || lobbyHosting));
+    // A mod mismatch does show it, in red, until the player opens the panel.
+    if (!modWarning.empty() && !g_modWarnSeen)
+        coop::engine::coopOverlayTick("MODS DON'T MATCH the other player's - press F2 for details", 0, true);
+    else
+        coop::engine::coopOverlayTick(detail.c_str(), ostate,
+                                      s_banner == 1 && (g_net.isRunning() || lobbyHosting));
     if (atTitle) lobbyDrive(s_friends, transfer);
     else         coop::engine::lobbyTestTick();
 }

@@ -25,6 +25,7 @@
 
 #include "../netproto/Wire.h"
 #include "../netproto/ContentHash.h"
+#include "../netproto/ModList.h"
 #include "../plugin/sync/Interp.h"
 #include "../plugin/core/OwnRanks.h"
 #include "../plugin/core/SteamId.h"
@@ -397,6 +398,8 @@ static void testSizes() {
     CHECK_EQ("PKT_VENDOR_CASH id", (int)PKT_VENDOR_CASH, 53);
     CHECK_EQ("PKT_NATIVE_TAKEN id", (int)PKT_NATIVE_TAKEN, 54);
     CHECK_EQ("PKT_JOIN_STATE id", (int)PKT_JOIN_STATE, 55);
+    CHECK_EQ("PKT_MODLIST id", (int)PKT_MODLIST, 57);
+    CHECK_EQ("sizeof(ModListHeader)", sizeof(ModListHeader), 9);
     // `count` must remain the LAST header field: the entry array is framed immediately
     // after it, so inserting `flags` anywhere else would shift the payload.
     {
@@ -516,6 +519,7 @@ static void testRoundTrips() {
     roundTrip<VendorCashPacket>("VendorCashPacket", (u8)PKT_VENDOR_CASH);
     roundTrip<NativeTakenPacket>("NativeTakenPacket", (u8)PKT_NATIVE_TAKEN);
     roundTrip<JoinStatePacket>("JoinStatePacket", (u8)PKT_JOIN_STATE);
+    roundTrip<ModListHeader>("ModListHeader", (u8)PKT_MODLIST);
 
     CHECK("packetType(null) == 0", packetType(0, 10) == 0);
     unsigned char b0[1] = { 0 };
@@ -1905,6 +1909,31 @@ static void testChangeGate() {
           gateShouldSend(true, 80001, 80000, 0, 10000, false));
 }
 
+static void testModList() {
+    std::printf("== mod-list compare (ModList.h) ==\n");
+    using namespace modlist;
+    const std::vector<std::string> a = parse("Copper drill.mod\r\n\r\n 256 Squad Limit \r\nNice Map");
+    CHECK("parse: CRLF, blanks, .mod and last line without newline",
+          a.size() == 3 && a[0] == "Copper drill" && a[1] == "256 Squad Limit" && a[2] == "Nice Map");
+    CHECK("parse: empty file is no mods", parse("").empty() && parse("\r\n").empty());
+    CHECK("same list matches, ignoring case and extension",
+          describe(a, parse("copper DRILL\n256 Squad Limit\nNice Map.MOD\n"), 3).empty());
+    CHECK("two empty lists match", describe(parse(""), parse(""), 3).empty());
+
+    std::vector<std::string> d = describe(a, parse("Copper drill\nOther\nNice Map"), 3);
+    CHECK("each side's missing mod is named",
+          d.size() == 2 && d[0] == "You don't have: Other" && d[1] == "They don't have: 256 Squad Limit");
+    d = describe(a, parse("Nice Map\nCopper drill\n256 Squad Limit"), 3);
+    CHECK("order-only difference is reported", d.size() == 1 && d[0].find("load order") != std::string::npos);
+    d = describe(parse(""), parse("a\nb\nc\nd\ne"), 3);
+    CHECK("long differences are shortened", d.size() == 1 && d[0] == "You don't have: a, b, c +2 more");
+    d = describe(parse(""), parse("#FF0000x\x01\xC3"), 3);
+    CHECK("peer text is made safe for the UI", d.size() == 1 && d[0] == "You don't have: ?FF0000x??");
+    std::string many;
+    for (int i = 0; i < 5000; ++i) many += "m\n";
+    CHECK("entry count is capped", parse(many).size() == MAX_MODS);
+}
+
 int main() {
     std::printf("prototest: KenshiCoop wire/hash/interp unit layer (protocol v%u)\n",
                 (unsigned)PROTOCOL_VERSION);
@@ -1920,6 +1949,7 @@ int main() {
     testSaveXferRoundTrip();
     testSaveXferCommitGate();
     testContentHash();
+    testModList();
     testInterp();
     testOwnRanks();
     testSteamIdParse();

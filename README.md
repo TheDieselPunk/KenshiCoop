@@ -172,6 +172,9 @@ re-read whenever you go ONLINE, so no restart is needed after an edit.
   `<Kenshi>\KenshiCoop_*.log`.
 - **"protocol mismatch" in the log** - one of you has an older build; both
   players should re-install from the same release.
+- **"MODS DON'T MATCH"** - your active mods or their load order differ from the
+  other player's, so the two worlds will drift apart. Press F2 to see which ones,
+  then use the same list on both PCs. Mod versions are not compared.
 
 The kit's `README.txt` has the full setup + troubleshooting list.
 
