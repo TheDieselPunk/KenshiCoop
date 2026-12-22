@@ -372,6 +372,16 @@ void armConnectPush(coop::u32 targetMask) {
         coopErr("[boot] connect-push save FAILED to issue");
         clearConnectPush();
     }
+#ifdef KENSHICOOP_HARNESS
+    // Test lever (rejoin_test.ps1): load during the first bake, so its save never
+    // settles. A join that connects later must still get a bake of its own.
+    static bool s_loadInBake = getenv("KENSHICOOP_TEST_LOAD_IN_BAKE") != 0;
+    if (s_loadInBake) {
+        s_loadInBake = false;
+        coopLog("[boot] TEST: loading during the bake");
+        coop::engine::loadSave(name);
+    }
+#endif
 }
 
 // Bitmask of every connected join (host side).
