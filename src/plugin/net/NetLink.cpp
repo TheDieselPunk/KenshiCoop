@@ -121,7 +121,7 @@ NetLink::NetLink()
       thread_(0), running_(0), stopFlag_(0), myId_(0),
       sendEpoch_(0),
       steamPeer_(0),
-      simDelayMs_(0), simJitterMs_(0), simLossPct_(0), reservedDirty_(0), tabCount_(0) {
+      reservedDirty_(0), tabCount_(0) {
     InitializeCriticalSection(&outCs_);
     for (u32 i = 0; i < MAX_PLAYERS; ++i) { peerUp_[i] = 0; peerSteam_[i] = 0; }
 }
@@ -357,12 +357,6 @@ void NetLink::queueModList(const std::string& text, u32 targetMask) {
 void NetLink::queueLoadReq(const LoadReqPacket& pkt) { pushLocked(outCs_, outLoadReq_, pkt); }
 
 void NetLink::queueLoadNack(const LoadNackPacket& pkt) { pushLocked(outCs_, outLoadNack_, pkt); }
-
-void NetLink::setNetSim(unsigned int delayMs, unsigned int jitterMs, unsigned int lossPct) {
-    simDelayMs_  = delayMs;
-    simJitterMs_ = jitterMs;
-    simLossPct_  = (lossPct > 100) ? 100 : lossPct;
-}
 
 void NetLink::setSteamTransport(unsigned long long peerSteamId) {
     steamPeer_ = peerSteamId;
@@ -821,11 +815,6 @@ void NetLink::applyReservedIds() {
     netLog(b);
 }
 
-// Deliver one received entity to the game thread, applying the WAN sim if enabled.
-// Loopback has ~0 latency, so without this a received "down"/move lands the same
-// frame it was sent - exactly the regime we want to stop relying on. With it, the
-// entity is parked until base +/- jitter has elapsed (and dropped lossPct% of the
-// time), so the join must coast on interpolation/local enforcement between arrivals.
 // MAIN thread: advance the session epoch so post-reset batches supersede any
 // still-in-flight batch from the prior session, and drop the pending owned-
 // entity snapshot so the net thread does not re-broadcast a stale (old-world)
@@ -848,38 +837,6 @@ bool NetLink::acceptEpoch(u32 ownerId, u32 epoch) {
     if (epoch < it->second) return false;
     it->second = epoch;
     return true;
-}
-
-void NetLink::deliverEntity(u32 ownerId, u32 sendMs, const EntityState& e) {
-    if (simDelayMs_ == 0 && simJitterMs_ == 0 && simLossPct_ == 0) {
-        if (inbound_) inbound_->pushEntity(ownerId, sendMs, e);
-        return;
-    }
-    if (simLossPct_ > 0 && (unsigned)(rand() % 100) < simLossPct_) return; // dropped
-    int jitter = 0;
-    if (simJitterMs_ > 0) jitter = (rand() % (int)(2 * simJitterMs_ + 1)) - (int)simJitterMs_;
-    int delay = (int)simDelayMs_ + jitter;
-    if (delay < 0) delay = 0;
-    Delayed d;
-    d.releaseTick = GetTickCount() + (DWORD)delay;
-    d.ownerId     = ownerId;
-    d.sendMs      = sendMs;
-    d.e           = e;
-    delayed_.push_back(d);
-}
-
-// Release every held entity whose simulated arrival time has passed. Jitter can put
-// release times out of order; we scan the whole queue (small N) and keep the rest.
-// "Newest supersedes" on the receiver makes any reordering harmless (and realistic).
-void NetLink::flushDelayed() {
-    if (delayed_.empty()) return;
-    DWORD now = GetTickCount();
-    std::deque<Delayed> keep;
-    for (std::deque<Delayed>::iterator it = delayed_.begin(); it != delayed_.end(); ++it) {
-        if ((long)(now - it->releaseTick) >= 0) { if (inbound_) inbound_->pushEntity(it->ownerId, it->sendMs, it->e); }
-        else                                     { keep.push_back(*it); }
-    }
-    delayed_.swap(keep);
 }
 
 DWORD WINAPI NetLink::threadEntry(LPVOID self) {
@@ -1157,14 +1114,14 @@ void NetLink::threadLoop() {
                             unsigned need =
                                 sizeof(EntityBatchHeader) + (unsigned)hdr.count * sizeof(EntityState);
                             // Drop batches from a superseded session (protocol 44)
-                            // before they reach the WAN-sim queue / interp buffers.
+                            // before they reach the interp buffers.
                             if (len >= need && acceptEpoch(hdr.ownerId, hdr.epoch)) {
                                 const enet_uint8* p = ev.packet->data + sizeof(EntityBatchHeader);
                                 for (unsigned i = 0; i < hdr.count; ++i) {
                                     EntityState e;
                                     std::memcpy(&e, p + i * sizeof(EntityState), sizeof(e));
                                     if (!entityFinite(e)) continue; // never into the interpolator
-                                    deliverEntity(hdr.ownerId, hdr.sendMs, e);
+                                    if (inbound_) inbound_->pushEntity(hdr.ownerId, hdr.sendMs, e);
                                 }
                             }
                         }
@@ -1716,10 +1673,6 @@ void NetLink::threadLoop() {
             nextTx += (u32)TICK_MS;
             if ((long)(nowTx - nextTx) >= 0) nextTx = nowTx + (u32)TICK_MS;
         }
-
-        // Release any WAN-sim-delayed inbound entities whose arrival time has come.
-        // No-op (and cheap) when the sim is disabled / nothing is pending.
-        flushDelayed();
 
         // Wall-clock time sync (join side): ping every ~2 s on the UNRELIABLE
         // channel (a retransmitted probe would carry a stale t0), and log the

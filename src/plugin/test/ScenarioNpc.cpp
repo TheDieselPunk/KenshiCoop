@@ -788,7 +788,7 @@ private:
 // HOST KILLS the pinned subject (engine::killSubject -> Character::isDead()). The host
 // detects the bodyState DEAD edge and emits a RELIABLE EVT_DEATH; the join must log a
 // matching "[event] RECV ev=2" for that hand. The point is reliability: run this under
-// -NetSimLossPct and the unreliable bodyState batches drop, but the death event still
+// -Wan bad and the unreliable bodyState batches drop, but the death event still
 // arrives (it rides the reliable channel). Reuses the down_order pin/hold baseline.
 class DeathOrderScenario : public TimedScenario {
 public:

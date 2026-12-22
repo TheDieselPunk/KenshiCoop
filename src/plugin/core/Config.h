@@ -40,14 +40,6 @@ struct Config {
                                    // it on). "0" is the escape hatch; the legacy
                                    // KENSHICOOP_PROBE_AISUSPEND=1 still forces it on.
 
-    // Debug WAN simulation: artificially delay (and optionally drop) inbound entity
-    // batches so the same loopback harness exercises the latency path - render
-    // interpolation, dead reckoning, stale-state enforcement - that a real internet
-    // link would impose. All zero (default) = no simulation, immediate delivery.
-    unsigned int  netSimDelayMs;   // KENSHICOOP_NETSIM_DELAY_MS  (base one-way delay)
-    unsigned int  netSimJitterMs;  // KENSHICOOP_NETSIM_JITTER_MS (+/- uniform variance)
-    unsigned int  netSimLossPct;   // KENSHICOOP_NETSIM_LOSS_PCT  (0-100 drop chance)
-
     // Protocol 36 movement-smoothness live tuning (defaults = the historical
     // constants; 0/absent = default). The interp knobs feed InterpConfig, the
     // drive knobs feed the walk-drive's hard-snap / catch-up gains - all for

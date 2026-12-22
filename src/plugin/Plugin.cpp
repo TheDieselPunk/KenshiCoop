@@ -2932,19 +2932,6 @@ void titleUpdate_hook(TitleScreen* self) {
 }
 
 void startNetworking() {
-    // Debug WAN simulation: when configured, hold/drop inbound entity batches so the
-    // loopback harness exercises the real-latency path (interp + local enforcement)
-    // instead of the ~0 ms same-frame delivery we'd otherwise validate against.
-    if (g_cfg.netSimDelayMs || g_cfg.netSimJitterMs || g_cfg.netSimLossPct) {
-        g_net.setNetSim(g_cfg.netSimDelayMs, g_cfg.netSimJitterMs, g_cfg.netSimLossPct);
-        char b[128];
-        _snprintf(b, sizeof(b) - 1,
-                  "KenshiCoop: NET SIM on - delay=%ums jitter=+/-%ums loss=%u%%",
-                  g_cfg.netSimDelayMs, g_cfg.netSimJitterMs, g_cfg.netSimLossPct);
-        b[sizeof(b) - 1] = '\0';
-        coopLog(b);
-    }
-
     // Steam reachability spike (channel 1): independent of the transport, so a
     // UDP session can still prove Steam P2P punch-vs-relay against a peer.
     if (g_cfg.steamPing != 0) {

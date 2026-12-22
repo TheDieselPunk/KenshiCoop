@@ -409,13 +409,6 @@ void loadConfig(Config& c) {
         c.starveHoldMs = (shv > 0) ? (unsigned int)shv : 0u;
     }
 
-    int delay  = std::atoi(envOr("KENSHICOOP_NETSIM_DELAY_MS", "0").c_str());
-    int jitter = std::atoi(envOr("KENSHICOOP_NETSIM_JITTER_MS", "0").c_str());
-    int loss   = std::atoi(envOr("KENSHICOOP_NETSIM_LOSS_PCT", "0").c_str());
-    c.netSimDelayMs  = (delay  > 0) ? (unsigned int)delay  : 0u;
-    c.netSimJitterMs = (jitter > 0) ? (unsigned int)jitter : 0u;
-    c.netSimLossPct  = (loss   > 0) ? (unsigned int)(loss > 100 ? 100 : loss) : 0u;
-
     c.fakeClockSkewMs = (long)std::atoi(envOr("KENSHICOOP_FAKE_CLOCK_SKEW_MS", "0").c_str());
     c.noFocus = (envOr("KENSHICOOP_NO_FOCUS", "") == "1");
 

@@ -77,11 +77,6 @@ param(
     [ValidateSet("widest", "primary")]
     [string]$ArrangeMonitor = "primary",
     [int]$ArrangeRepeatSec = 75,
-    # Legacy in-plugin WAN sim (inbound ENTITY batches only, above ENet). Kept for
-    # targeted entity-only experiments; full-fidelity WAN testing should use -Wan.
-    [int]$NetSimDelayMs = 0,
-    [int]$NetSimJitterMs = 0,
-    [int]$NetSimLossPct = 0,
     # WAN relay proxy profile (scenarios.psd1 WanProfiles: regional|bad|awful).
     # Launches dist\netsim.exe between the join and the host so delay/jitter/loss
     # applies to ALL datagrams in BOTH directions BELOW ENet - reliable-channel
@@ -263,9 +258,6 @@ Write-Host "  seconds:  $Seconds"
 if ($Scenario -ne "") { Write-Host "  scenario: $Scenario (tolerance $Tolerance u)" }
 if ($Wan -ne "") { Write-Host "  wan:      $Wan (proxy port $joinPort)" }
 if ($FakeClockSkewMs -ne 0) { Write-Host "  skew:     join clock +${FakeClockSkewMs}ms (injected)" }
-if ($NetSimDelayMs -or $NetSimJitterMs -or $NetSimLossPct) {
-    Write-Host "  net sim:  delay ${NetSimDelayMs}ms +/-${NetSimJitterMs}ms, loss ${NetSimLossPct}% (legacy in-plugin, entities only)"
-}
 Write-Host "  out dir:  $OutDir"
 
 # ---- run.json provenance --------------------------------------------------------
@@ -304,9 +296,6 @@ $runJson = [ordered]@{
     wanProfile    = $(if ($Wan -ne "") { $manifest.WanProfiles[$Wan] } else { $null })
     wanSeed       = $wanSeed
     fakeSkewMs    = $FakeClockSkewMs
-    netSimDelayMs = $NetSimDelayMs
-    netSimJitterMs= $NetSimJitterMs
-    netSimLossPct = $NetSimLossPct
     gitCommit     = $gitCommit
     gitDirty      = $gitDirty
     protocolVersion = $protoVer
@@ -379,9 +368,6 @@ function Set-CoopEnv {
     # Host-only setup/re-arm scene.
     $env:KENSHICOOP_SETUP = if ($Mode -eq "host") { $Setup } else { "" }
     # Legacy in-plugin WAN sim (both clients; entities only).
-    $env:KENSHICOOP_NETSIM_DELAY_MS  = "$NetSimDelayMs"
-    $env:KENSHICOOP_NETSIM_JITTER_MS = "$NetSimJitterMs"
-    $env:KENSHICOOP_NETSIM_LOSS_PCT  = "$NetSimLossPct"
     # Fake wall-clock skew: JOIN only (the host is the reference clock).
     $env:KENSHICOOP_FAKE_CLOCK_SKEW_MS = if ($Mode -eq "join") { "$FakeClockSkewMs" } else { "0" }
     # Peer-ready arming fallback (0 = legacy immediate arming; spike runs).
@@ -705,9 +691,6 @@ $runInfo = @{
     profile       = $Profile
     wan           = $Wan
     fakeSkewMs    = $FakeClockSkewMs
-    netSimDelayMs = $NetSimDelayMs
-    netSimJitterMs= $NetSimJitterMs
-    netSimLossPct = $NetSimLossPct
     outDir        = $OutDir
 }
 $expectedSkew = if ($FakeClockSkewMs -ne 0) { $FakeClockSkewMs } else { $null }

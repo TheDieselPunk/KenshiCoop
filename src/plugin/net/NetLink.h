@@ -218,12 +218,6 @@ public:
     void queueLoadReq(const LoadReqPacket& pkt);
     void queueLoadNack(const LoadNackPacket& pkt);
 
-    // Debug WAN simulation. When delayMs > 0, received entity batches are held in a
-    // net-thread queue and delivered to the game thread only after delayMs +/- jitter
-    // has elapsed (lossPct of them are dropped outright). Must be called before
-    // startHost/startClient. All-zero = disabled (immediate delivery). See Config.
-    void setNetSim(unsigned int delayMs, unsigned int jitterMs, unsigned int lossPct);
-
     // Steam P2P transport: tunnel the ENet protocol over Steam P2P to 'peerSteamId'
     // (steamid64) instead of UDP. The wire protocol, channels, reliability and
     // reconnect logic are unchanged - only the datagram pipe differs (ENet socket
@@ -275,11 +269,6 @@ private:
     static DWORD WINAPI threadEntry(LPVOID self);
     void threadLoop();
     bool launchThread();
-
-    // Net-thread-only: route a received entity through the WAN sim (delay/drop) when
-    // enabled, else deliver immediately. flushDelayed() releases matured entries.
-    void deliverEntity(u32 ownerId, u32 sendMs, const EntityState& e);
-    void flushDelayed();
 
     // Net-thread-only (protocol 44): gate an incoming entity batch by its session
     // epoch. Returns false (drop) if 'epoch' is older than the newest accepted
@@ -452,15 +441,6 @@ private:
     // Steam P2P transport (set before launch; read-only on the net thread
     // thereafter). 0 = stock UDP transport.
     unsigned long long steamPeer_;
-
-    // WAN sim config (set before launch; read-only on the net thread thereafter).
-    unsigned int  simDelayMs_;
-    unsigned int  simJitterMs_;
-    unsigned int  simLossPct_;
-    // Held-back inbound entities awaiting their simulated arrival time. Net-thread
-    // only (received and flushed on the same thread), so it needs no lock.
-    struct Delayed { DWORD releaseTick; u32 ownerId; u32 sendMs; EntityState e; };
-    std::deque<Delayed> delayed_;
 
     NetLink(const NetLink&);
     NetLink& operator=(const NetLink&);

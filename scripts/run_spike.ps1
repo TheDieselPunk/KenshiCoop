@@ -32,10 +32,7 @@ param(
     [string]$Setup = "",
     # Free-form per-spike argument forwarded to the plugin via KENSHICOOP_SPIKE_ARG
     # (e.g. spike 9 "bake5" = host-only bake of a 10-body battle save).
-    [string]$SpikeArg = "",
-    [int]$NetSimDelayMs = 0,
-    [int]$NetSimJitterMs = 0,
-    [int]$NetSimLossPct = 0
+    [string]$SpikeArg = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -78,9 +75,6 @@ $runArgs = @(
     "-Save", $Save, "-Scenario", "spike", "-Port", "$Port", "-Seconds", "$Seconds"
 )
 if ($Setup -ne "")  { $runArgs += @("-Setup", $Setup) }
-if ($NetSimDelayMs)  { $runArgs += @("-NetSimDelayMs", "$NetSimDelayMs") }
-if ($NetSimJitterMs) { $runArgs += @("-NetSimJitterMs", "$NetSimJitterMs") }
-if ($NetSimLossPct)  { $runArgs += @("-NetSimLossPct", "$NetSimLossPct") }
 
 $out = & powershell @runArgs 2>&1
 $out | ForEach-Object {

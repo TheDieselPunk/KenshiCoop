@@ -170,9 +170,6 @@ $runArgs = [pscustomobject]@{
         KENSHICOOP_SCENARIO           = $Scenario
         KENSHICOOP_SETUP              = $Setup
         KENSHICOOP_PROBE_AISUSPEND    = ""
-        KENSHICOOP_NETSIM_DELAY_MS    = "0"
-        KENSHICOOP_NETSIM_JITTER_MS   = "0"
-        KENSHICOOP_NETSIM_LOSS_PCT    = "0"
         KENSHICOOP_FAKE_CLOCK_SKEW_MS = "0"
         KENSHICOOP_ARM_TIMEOUT_MS     = "$armTimeoutMs"
     }
@@ -239,9 +236,6 @@ try {
     # Per-scenario channel A/B knobs + diagnostic traces from the manifest DiagEnv
     # (mirrors the remote host env above; hermetic clear + apply on the join side).
     [void](Set-CoopDiagEnv -Entry $manifestEntry)
-    $env:KENSHICOOP_NETSIM_DELAY_MS    = "0"
-    $env:KENSHICOOP_NETSIM_JITTER_MS   = "0"
-    $env:KENSHICOOP_NETSIM_LOSS_PCT    = "0"
     $env:KENSHICOOP_FAKE_CLOCK_SKEW_MS = "$FakeClockSkewMs"
     $env:KENSHICOOP_ARM_TIMEOUT_MS     = "$armTimeoutMs"
 
