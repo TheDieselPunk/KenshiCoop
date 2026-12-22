@@ -919,10 +919,13 @@ void coopPanelTick(const CoopPanelState* st, const CoopPanelActions* act) {
         RowList rl;
         if (st->modWarning) {
             const std::string w = st->modWarning;
+            int n = 0;
             for (size_t at = 0, end; at < w.size(); at = end + 1) {
                 end = w.find('\n', at);
                 if (end == std::string::npos) end = w.size();
-                rl.line("mods", w.substr(at, end - at), true);
+                char key[16]; // the panel keeps one row per key
+                _snprintf(key, sizeof(key) - 1, "mods%d", n++); key[sizeof(key) - 1] = '\0';
+                rl.line(key, w.substr(at, end - at), true);
             }
             rl.space();
         }
