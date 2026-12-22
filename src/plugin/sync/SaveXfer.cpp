@@ -745,6 +745,13 @@ bool XferQueue::failed(u32 xferId, u32 id, unsigned long now) {
     return retry(j, now);
 }
 
+bool XferQueue::has(const std::string& name) const {
+    if (_stricmp(cur_.name.c_str(), name.c_str()) == 0) return true;
+    for (size_t i = 0; i < jobs_.size(); ++i)
+        if (_stricmp(jobs_[i].name.c_str(), name.c_str()) == 0) return true;
+    return false;
+}
+
 void XferQueue::dropPeer(u32 id) {
     const u32 keep = ~peerBit(id);
     for (size_t i = 0; i < jobs_.size(); ++i) jobs_[i].mask &= keep;

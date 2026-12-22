@@ -165,6 +165,7 @@ struct SessionController {
     bool         hostFresh;
     // Coordinated save (protocol 31).
     std::string  savePending;      // host: save name awaiting quiescence
+    bool         savePendingAuto;  // host: ... and it is an autosave
     coop::u32    saveReqId;        // join: monotonic PKT_SAVE_REQ counter
     // Push-save-on-connect bootstrap (host): when a peer connects the host bakes
     // a fresh save of its live world and, once the folder quiesces, sends the
@@ -197,7 +198,7 @@ struct SessionController {
       : gameStarted(false), gameStartTick(0), autoLoadDone(false),
         titleFirstTick(0), peerPresent(false), bootstrapMask(0),
         worldFresh(false), hostFresh(false),
-        saveReqId(0), bootstrapArmed(false),
+        savePendingAuto(false), saveReqId(0), bootstrapArmed(false),
         swapStartTick(0), swapHookTicks(0),
         loadSuppressOn(false), loadIdOut(0), loadReqId(0),
         loadCommitBase(0), loadPumpArmTick(0) {}
@@ -817,16 +818,15 @@ void pumpSaveReceive() {
 
 // Coordinated save + session resume (protocol 31), both roles, once per tick.
 //
-// HOST: any local save edge (menu/quicksave/autosave/programmatic - the
-// SaveManager::save detour catches them all) arms the folder-quiescence
-// watch; when the folder settles, the whole save folder streams to the join
+// HOST: any local save edge (menu/quicksave/programmatic - the
+// SaveManager::save detour catches them all; autosaves stay local) arms the
+// folder-quiescence watch; when the folder settles, the whole save folder streams to the join
 // (SaveXfer sender, paced chunks); the join's ACK closes the loop. A join
 // PKT_SAVE_REQ funnels into the same path via engine::saveGameAs.
 //
 // JOIN: local saves are suppressed while connected (the detour skips the
 // engine write); a suppressed MANUAL edge forwards to the host as
-// PKT_SAVE_REQ (autosave edges are dropped - the host's own autosave already
-// drives a coordinated save). Received BEGIN/FILE/DONE stage + verify +
+// PKT_SAVE_REQ (autosave edges are dropped). Received BEGIN/FILE/DONE stage + verify +
 // commit the host's folder; the ACK reports the outcome.
 void driveSaveSync() {
     // Local save edges from the detour (max 8 queued per tick).
@@ -837,12 +837,18 @@ void driveSaveSync() {
         if (g_cfg.isHost) {
             // The folder being sent is about to change: stop, and send it again
             // once it settles, or a join would load a mix of two saves.
+            const bool wanted = g_session.xferQueue.has(name);
             if (_stricmp(name.c_str(), g_session.xferQueue.running().c_str()) == 0) {
                 coop::savexfer::abortAll("save is being rewritten");
                 g_session.xferQueue.interrupted();
             }
-            g_savePending = name;
             rosterWrite(name);
+            // Autosaves are not streamed: a long campaign is over 200 MB, and a
+            // player who joins or loads gets a save sent anyway. They only matter
+            // when a waiting join needs this very save.
+            if (edges[i].autosave && !wanted && !g_bootstrapArmed) continue;
+            g_savePending = name;
+            g_session.savePendingAuto = edges[i].autosave != 0;
             coop::savexfer::armWatch(name);
         } else if (edges[i].suppressed && !edges[i].autosave) {
             coop::SaveReqPacket rq;
@@ -904,11 +910,11 @@ void driveSaveSync() {
                 if (g_bootstrapArmed) {
                     // One watch at a time: a save under another name (autosave)
                     // during the bake replaced it. That save is just as fresh,
-                    // so it becomes the push; the other joins get it as usual.
+                    // so it becomes the push; the other joins get a manual one too.
                     if (g_savePending != g_bootstrapName) {
                         const coop::u32 others = joinMask() & ~g_session.bootstrapMask;
                         g_bootstrapName = g_savePending;
-                        if (others) g_session.xferQueue.add(g_savePending, others, false);
+                        if (others && !g_session.savePendingAuto) g_session.xferQueue.add(g_savePending, others, false);
                     }
                     // Connect-push: announce the freshly-baked save with a
                     // LOAD_GO instead of a blind stream. The join loads it
@@ -940,10 +946,10 @@ void driveSaveSync() {
                     warnIfNoPortraits(g_bootstrapName);
                     clearConnectPush();
                     g_savePending.clear();
-                } else if (g_peerPresent)
-                    g_session.xferQueue.add(g_savePending, joinMask(), false);
-                else
+                } else if (!g_peerPresent)
                     coopLog("[save] no peer connected; transfer skipped");
+                else if (!g_session.savePendingAuto) // an autosave's own job is queued already
+                    g_session.xferQueue.add(g_savePending, joinMask(), false);
             }
         }
         // Join commit acknowledgements.

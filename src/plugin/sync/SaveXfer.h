@@ -156,6 +156,7 @@ public:
     // Join 'id' could not commit xferId. false = given up / nothing to resend.
     bool failed(u32 xferId, u32 id, unsigned long now);
     const std::string& running() const { return cur_.name; } // "" = none
+    bool has(const std::string& name) const; // running or waiting
     void dropPeer(u32 id);
     void clear();
 private:

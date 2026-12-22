@@ -1030,6 +1030,7 @@ static void testXferQueue() {
     q.add("World", J1, true);
     CHECK("queue starts the world transfer", q.next(ALL, 100, &j) && j.name == "World" && j.mask == J1);
     q.add("autosave1", ALL, false);
+    CHECK("queue knows running and waiting saves", q.has("world") && q.has("Autosave1") && !q.has("other"));
     q.add("World", J2, true);
     q.sent(1);
     CHECK("queue waiting join before autosave", q.next(ALL, 100, &j) && j.name == "World" && j.mask == J2);
