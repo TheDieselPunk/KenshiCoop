@@ -311,6 +311,7 @@ void clearConnectPush() {
     g_bootstrapArmed = false;
     g_bootstrapName.clear();
     g_session.bootstrapMask = 0;
+    coop::savexfer::dropFingerprint();
 }
 
 // UI connect/disconnect teardown: the world is live (reconnect/disconnect from
@@ -936,35 +937,41 @@ void driveSaveSync() {
                     // otherwise it NACKs and driveLoadSync's fallback transfer
                     // streams the folder before the join loads. Reuses the
                     // whole existing LOAD_GO/NACK/transfer/commit machinery.
-                    coop::LoadGoPacket go;
-                    memset(&go, 0, sizeof(go));
-                    go.type        = (coop::u8)coop::PKT_LOAD_GO;
-                    go.ownerId     = g_net.localId();
-                    go.loadId      = ++g_loadIdOut;
-                    go.fingerprint = coop::savexfer::folderFingerprint(g_bootstrapName);
-                    strncpy(go.name, g_bootstrapName.c_str(), sizeof(go.name) - 1);
-                    go.freshStart  = g_worldFresh ? 1 : 0;
-                    g_net.queueLoadGo(go, g_session.bootstrapMask);
-                    for (coop::u32 k = 1; k < coop::MAX_PLAYERS; ++k)
-                        if (g_session.bootstrapMask & coop::peerBit(k)) {
-                            g_session.goIdFor[k]   = go.loadId;
-                            g_session.goNameFor[k] = g_bootstrapName;
-                        }
-                    g_session.lastGoName = g_bootstrapName;
-                    g_loadPumpArmTick = GetTickCount();
-                    char b2[192];
-                    _snprintf(b2, sizeof(b2) - 1,
-                              "[boot] GO->join id=%u name='%s' fp=%08x (push on connect)",
-                              go.loadId, g_bootstrapName.c_str(), go.fingerprint);
-                    b2[sizeof(b2) - 1] = '\0'; coopLog(b2);
-                    warnIfNoPortraits(g_bootstrapName);
-                    clearConnectPush();
+                    // The host is playing: read the folder in the background (a
+                    // long campaign is 2000+ files) and send the GO when it's done.
+                    coop::savexfer::beginFingerprint(g_bootstrapName);
                     g_savePending.clear();
                 } else if (!g_peerPresent)
                     coopLog("[save] no peer connected; transfer skipped");
                 else if (!g_session.savePendingAuto) // an autosave's own job is queued already
                     g_session.xferQueue.add(g_savePending, joinMask(), false);
             }
+        }
+        coop::u32 bakeFp = 0;
+        if (g_bootstrapArmed && coop::savexfer::fingerprintReady(&bakeFp)) {
+            coop::LoadGoPacket go;
+            memset(&go, 0, sizeof(go));
+            go.type        = (coop::u8)coop::PKT_LOAD_GO;
+            go.ownerId     = g_net.localId();
+            go.loadId      = ++g_loadIdOut;
+            go.fingerprint = bakeFp;
+            strncpy(go.name, g_bootstrapName.c_str(), sizeof(go.name) - 1);
+            go.freshStart  = g_worldFresh ? 1 : 0;
+            g_net.queueLoadGo(go, g_session.bootstrapMask);
+            for (coop::u32 k = 1; k < coop::MAX_PLAYERS; ++k)
+                if (g_session.bootstrapMask & coop::peerBit(k)) {
+                    g_session.goIdFor[k]   = go.loadId;
+                    g_session.goNameFor[k] = g_bootstrapName;
+                }
+            g_session.lastGoName = g_bootstrapName;
+            g_loadPumpArmTick = GetTickCount();
+            char b[192];
+            _snprintf(b, sizeof(b) - 1,
+                      "[boot] GO->join id=%u name='%s' fp=%08x (push on connect)",
+                      go.loadId, g_bootstrapName.c_str(), go.fingerprint);
+            b[sizeof(b) - 1] = '\0'; coopLog(b);
+            warnIfNoPortraits(g_bootstrapName);
+            clearConnectPush();
         }
         // Join commit acknowledgements.
         std::deque<coop::InboundSaveAck> acks;
@@ -1082,7 +1089,9 @@ void driveLoadSync(GameWorld* gw) {
                 b[sizeof(b) - 1] = '\0'; coopErr(b);
                 continue;
             }
-            if (coop::savexfer::folderFingerprint(name) == 0) {
+            unsigned int files = 0;
+            coop::savexfer::folderInventory(coop::savexfer::saveFolderFor(name), &files, 0, 0);
+            if (files == 0) {
                 char b[144];
                 _snprintf(b, sizeof(b) - 1,
                           "[load] REQ from join id=%u name='%s' REFUSED (no such save here)",

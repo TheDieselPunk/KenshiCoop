@@ -87,6 +87,12 @@ bool folderInventory(const std::string& folder, unsigned int* outFiles,
 // Reads every file once (a few MB save = a few ms; called on load edges
 // only, never per tick).
 u32 folderFingerprint(const std::string& name);
+// The same on a background thread, for a host that is playing. One at a time: a
+// new begin or a drop forgets the running one. fingerprintReady hands the result
+// out once.
+void beginFingerprint(const std::string& name);
+bool fingerprintReady(u32* out);
+void dropFingerprint();
 
 // ---- Save-completion detection (folder quiescence) ---------------------------
 // SaveManager::save is DEFERRED (it sets a signal; execute() writes the files

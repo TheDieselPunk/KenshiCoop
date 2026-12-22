@@ -384,11 +384,7 @@ bool folderInventory(const std::string& folder, unsigned int* outFiles,
     return true;
 }
 
-u32 folderFingerprint(const std::string& name) {
-    // A network-supplied name must never derive a path outside the save root
-    // ("..\..\Documents" would fingerprint - and so probe - any folder).
-    if (!saveNameSafe(name)) return 0;
-    std::string folder = saveFolderFor(name);
+static u32 fingerprintOfFolder(const std::string& folder) {
     std::vector<XferFile> files;
     collectFiles(folder, "", 0, &files);
     if (files.empty() || files.size() > 4096) return 0;
@@ -410,6 +406,48 @@ u32 folderFingerprint(const std::string& name) {
         crcs[i] = crc;
     }
     return folderFingerprintOf(&paths[0], &crcs[0], (unsigned int)files.size());
+}
+
+u32 folderFingerprint(const std::string& name) {
+    // A network-supplied name must never derive a path outside the save root
+    // ("..\..\Documents" would fingerprint - and so probe - any folder).
+    return saveNameSafe(name) ? fingerprintOfFolder(saveFolderFor(name)) : 0;
+}
+
+namespace {
+// state: 0 = reading, 1 = done, 2 = dropped. Whoever moves it second frees the job.
+struct FpJob { std::string folder; u32 fp; volatile LONG state; };
+FpJob* g_fpJob = 0;
+
+DWORD WINAPI fingerprintThread(LPVOID p) {
+    FpJob* j = (FpJob*)p;
+    if (!j->folder.empty()) j->fp = fingerprintOfFolder(j->folder);
+    if (InterlockedCompareExchange(&j->state, 1, 0) == 2) delete j;
+    return 0;
+}
+} // namespace
+
+void beginFingerprint(const std::string& name) {
+    dropFingerprint();
+    g_fpJob = new FpJob();
+    // The folder is resolved here: that asks the engine, so main thread only.
+    if (saveNameSafe(name)) g_fpJob->folder = saveFolderFor(name);
+    g_fpJob->fp = 0; g_fpJob->state = 0;
+    HANDLE t = CreateThread(0, 0, &fingerprintThread, g_fpJob, 0, 0);
+    if (t) CloseHandle(t);
+    else   fingerprintThread(g_fpJob); // no thread: read it here
+}
+
+bool fingerprintReady(u32* out) {
+    if (!g_fpJob || InterlockedCompareExchange(&g_fpJob->state, 1, 1) != 1) return false;
+    *out = g_fpJob->fp;
+    delete g_fpJob; g_fpJob = 0;
+    return true;
+}
+
+void dropFingerprint() {
+    if (g_fpJob && InterlockedCompareExchange(&g_fpJob->state, 2, 0) == 1) delete g_fpJob;
+    g_fpJob = 0;
 }
 
 void armWatch(const std::string& name) {

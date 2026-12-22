@@ -861,6 +861,22 @@ static void testSaveXferRoundTrip() {
     int r1 = xferRun("coopresume", srcs, 4, /*xferId*/1, /*corrupt*/-1);
     CHECK("xfer clean commit returns ok", r1 == 1);
     CHECK("xfer lastCommitResult ok", savexfer::lastCommitResult() == 1);
+
+    // The background fingerprint matches the direct one and is handed out once; a
+    // dropped or unsafe one never leaks into the next.
+    u32 bg = 0;
+    savexfer::beginFingerprint("coopresume");
+    savexfer::dropFingerprint();
+    CHECK("fp background: dropped gives nothing", !savexfer::fingerprintReady(&bg));
+    savexfer::beginFingerprint("coopresume");
+    bool bgOk = false;
+    for (int i = 0; i < 500 && !bgOk; ++i) { bgOk = savexfer::fingerprintReady(&bg); if (!bgOk) Sleep(10); }
+    CHECK("fp background equals direct", bgOk && bg != 0 && bg == savexfer::folderFingerprint("coopresume"));
+    CHECK("fp background handed out once", !savexfer::fingerprintReady(&bg));
+    savexfer::beginFingerprint("..\\x");
+    bgOk = false;
+    for (int i = 0; i < 500 && !bgOk; ++i) { bgOk = savexfer::fingerprintReady(&bg); if (!bgOk) Sleep(10); }
+    CHECK("fp background refuses an unsafe name", bgOk && bg == 0);
     CHECK("xfer commitSeq advanced", savexfer::commitSeq() >= 1);
 
     std::string commit = savexfer::saveFolderFor("coopresume");
