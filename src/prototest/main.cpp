@@ -917,6 +917,14 @@ static bool xferExists(const std::string& path) {
     return GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
+static void xferWriteWhole(const std::string& path, const std::vector<unsigned char>& data) {
+    HANDLE h = CreateFileA(path.c_str(), GENERIC_WRITE, 0, 0, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, 0);
+    DWORD w = 0;
+    WriteFile(h, &data[0], (DWORD)data.size(), &w, 0);
+    CloseHandle(h);
+}
+
 static void testSaveXferCommitGate() {
     std::printf("== save-transfer commit gate (empty/unsafe/unloadable/stranded) ==\n");
     char tmp[MAX_PATH]; tmp[0] = '\0';
@@ -989,6 +997,23 @@ static void testSaveXferCommitGate() {
     CHECK("gate clean transfer over stranded save commits", xferRun("Strand", good, 2, ++id, -1) == 1);
     CHECK("gate committed save intact", xferFileIs(strand + "\\platoon\\Nameless_0.platoon", plat));
     CHECK("gate no backup left", !xferExists(strand + "__old"));
+
+    // 6) The player's own save of the same name is kept, never deleted; a copy an
+    // earlier transfer installed is replaced without piling up backups.
+    const std::string own  = savexfer::saveFolderFor("autosave1");
+    const std::string kept = own + " (before co-op)";
+    CreateDirectoryA(own.c_str(), 0);
+    xferWriteWhole(own + "\\quick.save", sentinel);
+    CHECK("gate transfer over own save commits", xferRun("autosave1", good, 2, ++id, -1) == 1);
+    CHECK("gate own save kept", xferFileIs(kept + "\\quick.save", sentinel));
+    CHECK("gate host copy installed", xferFileIs(own + "\\quick.save", quick));
+    CHECK("gate second transfer commits", xferRun("autosave1", good, 2, ++id, -1) == 1);
+    CHECK("gate received copy not backed up", !xferExists(own + " (before co-op 2)"));
+    CHECK("gate own save still kept", xferFileIs(kept + "\\quick.save", sentinel));
+    // Played on solo since: the received copy is the player's own again.
+    xferWriteWhole(own + "\\quick.save", plat);
+    CHECK("gate transfer over a played-on copy commits", xferRun("autosave1", good, 2, ++id, -1) == 1);
+    CHECK("gate played-on copy kept", xferFileIs(own + " (before co-op 2)\\quick.save", plat));
 
     savexfer::setSaveRootForTest(std::string());
     xferNukeDir(outerStr);

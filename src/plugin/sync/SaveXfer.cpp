@@ -79,6 +79,15 @@ bool isDotEntry(const wchar_t* n) {
 }
 DWORD attrsOf(const std::string& p) { return GetFileAttributesW(W(p).c_str()); }
 
+// Sits in every save folder a transfer installed: the folder's inventory at that
+// moment. While it still matches, the folder is only a copy of the host's save;
+// anything else is the player's own and is never deleted. Local bookkeeping, so
+// the walks below skip it (it is not streamed and not in the fingerprint).
+const char RECV_MARK[] = "coop_received.txt";
+bool isRecvMark(const wchar_t* n, int depth) {
+    return depth == 0 && _wcsicmp(n, L"coop_received.txt") == 0;
+}
+
 // Recursive walk helper: accumulate count/bytes/latest-write. Depth-capped so
 // a pathological symlink loop cannot hang the main thread.
 void walkFolder(const std::string& folder, int depth, unsigned int* files,
@@ -91,7 +100,7 @@ void walkFolder(const std::string& folder, int depth, unsigned int* files,
         if (isDotEntry(fd.cFileName)) continue;
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
             walkFolder(pathJoin(folder, U8(fd.cFileName)), depth + 1, files, bytes, latest);
-        } else {
+        } else if (!isRecvMark(fd.cFileName, depth)) {
             ++*files;
             *bytes += ((unsigned __int64)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
             unsigned __int64 wt =
@@ -113,7 +122,7 @@ void collectFiles(const std::string& folder, const std::string& prefix, int dept
     HANDLE h = FindFirstFileW(W(pathJoin(folder, "*")).c_str(), &fd);
     if (h == INVALID_HANDLE_VALUE) return;
     do {
-        if (isDotEntry(fd.cFileName)) continue;
+        if (isDotEntry(fd.cFileName) || isRecvMark(fd.cFileName, depth)) continue;
         std::string name = U8(fd.cFileName);
         std::string rel = prefix.empty() ? name : prefix + "\\" + name;
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
@@ -758,6 +767,48 @@ void onSaveFile(const SaveFileHeader& h, const char* path, const unsigned char* 
     }
 }
 
+static void writeRecvMark(const std::string& folder) {
+    unsigned int files = 0;
+    unsigned __int64 bytes = 0, latest = 0;
+    folderInventory(folder, &files, &bytes, &latest);
+    char b[80];
+    int n = _snprintf(b, sizeof(b), "%u %I64u %I64u", files, bytes, latest);
+    HANDLE h = CreateFileW(W(pathJoin(folder, RECV_MARK)).c_str(), GENERIC_WRITE, 0, 0,
+                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    if (h == INVALID_HANDLE_VALUE) return; // unmarked = kept as the player's own
+    DWORD w = 0;
+    WriteFile(h, b, (DWORD)n, &w, 0);
+    CloseHandle(h);
+}
+
+static bool isReceivedCopy(const std::string& folder) {
+    HANDLE h = CreateFileW(W(pathJoin(folder, RECV_MARK)).c_str(), GENERIC_READ,
+                           FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    char b[80];
+    DWORD got = 0;
+    BOOL rd = ReadFile(h, b, sizeof(b) - 1, &got, 0);
+    CloseHandle(h);
+    if (!rd) return false;
+    b[got] = '\0';
+    unsigned int mf = 0, files = 0;
+    unsigned __int64 mb = 0, ml = 0, bytes = 0, latest = 0;
+    if (sscanf(b, "%u %I64u %I64u", &mf, &mb, &ml) != 3) return false;
+    folderInventory(folder, &files, &bytes, &latest);
+    return mf == files && mb == bytes && ml == latest;
+}
+
+// Where the player's own save 'finalDir' moves to; "" when every name is taken.
+static std::string keepFolderFor(const std::string& finalDir) {
+    for (int i = 1; i < 100; ++i) {
+        char sfx[32];
+        if (i == 1) strcpy(sfx, " (before co-op)");
+        else        _snprintf(sfx, sizeof(sfx), " (before co-op %d)", i);
+        if (attrsOf(finalDir + sfx) == INVALID_FILE_ATTRIBUTES) return finalDir + sfx;
+    }
+    return std::string();
+}
+
 int onSaveDone(const SaveDoneHeader& d, const u32* crcs,
                u16* outFiles, unsigned __int64* outBytes) {
     if (outFiles) *outFiles = 0;
@@ -791,11 +842,16 @@ int onSaveDone(const SaveDoneHeader& d, const u32* crcs,
         // the ONLY copy - never delete it to make room; abort instead.
         recoverStrandedSave(g_recvName);
         if (attrsOf(oldDir) != INVALID_FILE_ATTRIBUTES) ok = false;
-        // Commit: swap the staged folder over save/<name>/ - the previous
-        // save is only removed AFTER the new one is in place.
-        bool hadOld = false;
+        // Commit: swap the staged folder over save/<name>/ - a previous host
+        // copy is only removed AFTER the new one is in place, and the player's
+        // own save of that name is kept under a new name.
+        bool hadOld = false, keepOld = false;
+        writeRecvMark(g_recvStaging);
         if (ok && attrsOf(finalDir) != INVALID_FILE_ATTRIBUTES) {
-            hadOld = (MoveFileExW(W(finalDir).c_str(), W(oldDir).c_str(),
+            keepOld = !isReceivedCopy(finalDir);
+            if (keepOld) oldDir = keepFolderFor(finalDir);
+            hadOld = !oldDir.empty() &&
+                      (MoveFileExW(W(finalDir).c_str(), W(oldDir).c_str(),
                                   MOVEFILE_WRITE_THROUGH) != 0);
             if (!hadOld) ok = false;
         }
@@ -805,7 +861,12 @@ int onSaveDone(const SaveDoneHeader& d, const u32* crcs,
             if (hadOld) MoveFileExW(W(oldDir).c_str(), W(finalDir).c_str(),
                                     MOVEFILE_WRITE_THROUGH); // restore
         }
-        if (ok && hadOld) removeTree(oldDir, 0);
+        if (ok && keepOld) {
+            char kb[704];
+            _snprintf(kb, sizeof(kb) - 1, "[save] KEPT your own save '%s' as '%s'",
+                      g_recvName.c_str(), oldDir.c_str());
+            kb[sizeof(kb) - 1] = '\0'; coop::logLine(kb);
+        } else if (ok && hadOld) removeTree(oldDir, 0);
     }
     // Never leave a half-written loadable save. A refused BEGIN staged nothing
     // (empty path: removeTree("") would walk the CURRENT directory).

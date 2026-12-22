@@ -129,7 +129,9 @@ bool tickSend(NetLink& net, u32 localId);
 // Chunks arrive in order (CH_RELIABLE): BEGIN wipes + creates
 // save/<name>__incoming/, FILE chunks append into it (incremental FNV-1a-32
 // per file), DONE verifies the CRC table and commits: the existing
-// save/<name>/ is swapped out and the staging folder renamed over it. A
+// save/<name>/ is swapped out and the staging folder renamed over it. Only an
+// unchanged copy from an earlier transfer is deleted; the player's own save of
+// that name stays on disk as "<name> (before co-op)". A
 // failed verify discards staging and leaves the previous save untouched.
 
 void onSaveBegin(const SaveBeginPacket& b);
