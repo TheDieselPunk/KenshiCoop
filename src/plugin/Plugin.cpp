@@ -941,7 +941,10 @@ void driveSaveSync() {
             }
         }
         coop::u32 bakeFp = 0;
-        if (g_bootstrapArmed && coop::savexfer::fingerprintReady(&bakeFp)) {
+        // Not while a watch runs: that save is being rewritten, and its settling
+        // starts a new fingerprint.
+        if (g_bootstrapArmed && !coop::savexfer::watching() &&
+            coop::savexfer::fingerprintReady(&bakeFp)) {
             coop::LoadGoPacket go;
             memset(&go, 0, sizeof(go));
             go.type        = (coop::u8)coop::PKT_LOAD_GO;
