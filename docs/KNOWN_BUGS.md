@@ -299,8 +299,18 @@ reproduces on a build without the change under test. Scenario names refer to
 - `weapon_loot`: the join did not exit cleanly once. It passed in both later
   runs.
 
+- `player_combat`: twice (20261223_032046, and _094445 with an early
+  `syncedFights` build) the join's character was attacked but lost no blood.
+  Passed in the 6 runs after that. Cause unknown.
+
 ## Unverified or untested
 
+- `animSync` on: `npc_sync` smoothness failed in 5 of 5 runs, against 2 of 4 with
+  it off (2026-12-23). Cause unknown.
+- `syncedFights` on: fighting copies stand about 0.1 u from their owner's spot
+  instead of 11-13 u, but smoothness failed in 3 of 13 combat runs, against 1 of 9
+  with it off. How it looks on screen has not been checked, nor has
+  `KENSHICOOP_CELL_AUTH=1` or a bad connection.
 - The carry HANDOVER path (§24) never ran in any test.
 - The dialog auto-pause fix (§26) is verified on the host, but has not been
   reproduced on the join.

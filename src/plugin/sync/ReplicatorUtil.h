@@ -91,6 +91,7 @@ const unsigned long SQUAD_SETTLE_MAX_MS = 6000; // ...safety cap for a blocked b
 const float SQUAD_SNAP_MIN_DIST = 150.0f;      // squad hard-snap floor (x game speed); below it the copy walks in
 const float CATCHUP_FILTER_MS = 150.0f;        // catch-up speed low-pass time constant
 const float SQUAD_REISSUE_FRAC = 0.15f;        // squad re-issue threshold as a fraction of body->lead dist
+const float FIGHT_CATCHUP_MIN = 80.0f;         // u/s a synced fighter is brought to its owner's spot at, at least
 const float CARRIER_BLEED = 1.5f;              // x source speed; above 1 so a copy drifting backward still closes
 const float BLEED_ALLOW_SEC = 0.25f;           // trail (in travel time) tolerated before error bleed
 // ---- end MoveSync ----

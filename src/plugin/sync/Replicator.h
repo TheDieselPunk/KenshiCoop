@@ -194,6 +194,7 @@ public:
     // Animation mirror: the owner streams what its bodies play,
     // copies play exactly that. publishAnims/applyAnims run every tick.
     void setAnimSync(bool v) { animSync_ = v; }
+    void setSyncedFights(bool v) { syncedFights_ = v; }
     void publishAnims(GameWorld* gw, NetLink& net, u32 ownerId);
     void applyAnims(GameWorld* gw, Inbound& in);
 
@@ -1183,6 +1184,8 @@ private:
         unsigned long sqSnapMs;   // last squad hard snap (cooldown: a teleport that
                                   //   does not stick must not re-fire every frame)
         float         catchSpd;   // low-passed walk-drive catch-up speed (u/s)
+        unsigned long fightMs;    // last placeFighter tick
+        bool          fightsUs;   // its owner's fight is with one of OUR characters
         unsigned long driveMs;    // last walk-branch tick (catch-up filter dt)
         unsigned long settleSinceMs; // squad settle start (0 = not settling)
         // ---- end MoveSync ----------------------------------------------------
@@ -1217,7 +1220,7 @@ private:
                    zeroF(0), activeF(0), advMs(0),
                    oracleActivePrev(false), oracleOnsetMs(0),
                    prevInterpMode(-1), midSeenMs(0),
-                   velPeakMs(0), sqSnapMs(0), catchSpd(0.0f), driveMs(0),
+                   velPeakMs(0), sqSnapMs(0), catchSpd(0.0f), fightMs(0), fightsUs(false), driveMs(0),
                    settleSinceMs(0) {
             chainOwner[0] = chainOwner[1] = chainOwner[2] = chainOwner[3] = chainOwner[4] = 0;
         }
@@ -2383,11 +2386,15 @@ private:
     bool                 carrySync_;
     bool                 glide_;      // squad glide regime enable (Config::glide)
     bool                 animSync_;   // animation mirror
+    bool                 syncedFights_; // place fighting NPC copies on the owner's pose
+    void placeFighter(Character* c, Driven& d, const EntityState& out, float ax, float ay,
+                      float az, bool teleportEdge, unsigned long now);
     struct AnimSent {
         unsigned int sig; unsigned long ms;
+        unsigned long fightMs; // last seen fighting (synced fights without animSync)
         // previous sample, for the per-state rate
         unsigned int pn; unsigned int pid[16]; float pt[16]; float prate[16]; unsigned long pms;
-        AnimSent() : sig(0), ms(0), pn(0), pms(0) {}
+        AnimSent() : sig(0), ms(0), fightMs(0), pn(0), pms(0) {}
     };
     struct AnimRecv {
         unsigned int n; unsigned int id[ANIM_STATES_MAX];

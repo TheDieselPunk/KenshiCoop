@@ -118,7 +118,7 @@ NetLink::NetLink()
     : isHost_(false), port_(0),
       enetHost_(0), serverPeer_(0), inbound_(0),
       outOwner_(0), outStampMs_(0), haveOut_(false),
-      thread_(0), running_(0), stopFlag_(0), myId_(0),
+      thread_(0), running_(0), stopFlag_(0), myId_(0), syncedFights_(0),
       sendEpoch_(0),
       steamPeer_(0),
       reservedDirty_(0), tabCount_(0) {
@@ -1048,6 +1048,7 @@ void NetLink::threadLoop() {
                                 ev.peer->data = (void*)(size_t)id;
                                 WelcomePacket w;
                                 w.type = (u8)PKT_WELCOME; w.version = PROTOCOL_VERSION; w.playerId = id;
+                                w.syncedFights = (u8)(syncedFights_ != 0);
                                 ENetPacket* out =
                                     enet_packet_create(&w, sizeof(w), ENET_PACKET_FLAG_RELIABLE);
                                 recordSend(out, id, CH_RELIABLE);
@@ -1082,6 +1083,7 @@ void NetLink::threadLoop() {
                                 b[sizeof(b) - 1] = '\0';
                                 netErr(b);
                             } else {
+                                setSyncedFights(w.syncedFights != 0);
                                 InterlockedExchange(&myId_, (LONG)w.playerId);
                                 char b[96];
                                 _snprintf(b, sizeof(b) - 1,

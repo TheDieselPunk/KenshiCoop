@@ -2118,6 +2118,7 @@ void tickReplicatePublish(GameWorld* gw, bool worldLive) {
         // CharCreate: while the join's character editor is open the edited bodies
         // sit on the editor platform at the world origin - don't publish that.
         if (!g_chargenSuppressPublish) {
+            g_repl.setSyncedFights(g_net.syncedFights());
             g_repl.publishOwned(gw, g_net, g_net.localId());
             g_repl.publishAnims(gw, g_net, g_net.localId());
         }
@@ -2982,6 +2983,7 @@ void startNetworking() {
     bool ok;
     if (g_cfg.isHost) {
         coopLog("KenshiCoop: starting as HOST");
+        g_net.setSyncedFights(g_cfg.syncedFights);
         ok = g_net.startHost(g_cfg.port, &g_inbound);
     } else {
         coopLog("KenshiCoop: starting as CLIENT");

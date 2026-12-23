@@ -266,6 +266,11 @@ public:
     // value (Phase 4: myId_ cross-thread safety).
     u32  localId()   const { return (u32)myId_; }
 
+    // The session's "syncedFights" option: the host sets it before it starts, a
+    // client gets the host's value with its WELCOME.
+    void setSyncedFights(bool v) { InterlockedExchange(&syncedFights_, v ? 1 : 0); }
+    bool syncedFights() const { return syncedFights_ != 0; }
+
 private:
     static DWORD WINAPI threadEntry(LPVOID self);
     void threadLoop();
@@ -431,6 +436,7 @@ private:
     // Written by the NET thread on WELCOME (InterlockedExchange) and read on the
     // MAIN thread via localId(); volatile LONG so the read is atomic + uncached.
     volatile LONG myId_;
+    volatile LONG syncedFights_;
 
     // Session epoch (protocol 44). sendEpoch_ is bumped by the MAIN thread
     // (InterlockedIncrement in bumpSessionEpoch) and read by the NET thread when

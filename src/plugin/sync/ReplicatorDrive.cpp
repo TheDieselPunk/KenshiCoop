@@ -92,6 +92,46 @@ Character* Replicator::bodyForKey(const Key& k, bool* viaProxy, bool* staleProxy
     return pit->second;
 }
 
+// Synced fights: put a fighting NPC copy where its owner has it this frame. Its own
+// AI keeps fighting underneath, which draws the weapon, but its footwork is
+// overwritten and the animation mirror shows the owner's moves. Never one that
+// attacks OUR character (Driven::fightsUs): the damage to a body is decided on its
+// owner's client, by the attacker's local swings, and those need its own footwork
+// (player_combat 20261223_094445: placed attackers drew no blood at all).
+void Replicator::placeFighter(Character* c, Driven& d, const EntityState& out, float ax,
+                              float ay, float az, bool teleportEdge, unsigned long now) {
+    const float mult = (speedLastSet_ > 1.0f) ? speedLastSet_ : 1.0f;
+    unsigned long dt = (d.fightMs != 0) ? now - d.fightMs : 0;
+    d.fightMs = now;
+    if (dt > 250) dt = 0; // (re)entry: start from where the copy stands
+    if (!engine::hasPhysicsBody(c) && engine::restoreMovement(c)) ++physHeal_;
+    EntityState pe = out;
+    float gap = dist3(ax, ay, az, out.x, out.y, out.z);
+    if (!teleportEdge && gap <= combatBigSnapDist_ * mult) {
+        float v = out.cSpeed * 2.0f;
+        if (v < FIGHT_CATCHUP_MIN) v = FIGHT_CATCHUP_MIN;
+        float step = v * mult * (float)dt / 1000.0f;
+        if (gap > step) {
+            float k = step / gap;
+            pe.x = ax + (out.x - ax) * k;
+            pe.y = ay + (out.y - ay) * k;
+            pe.z = az + (out.z - az) * k;
+        }
+    } else {
+        // A body mid-stagger does not take a teleport: do not retry every frame.
+        if (!teleportEdge && (now - d.combatSnapTick) < COMBAT_SNAP_COOL_MS) return;
+        d.combatSnapTick = now;
+        ++d.combatSnapCount; ++combatSnapTotal_;
+        char b[128]; _snprintf(b, sizeof(b) - 1, "[combat] place jump hand=%u,%u gap=%.1f edge=%d",
+                               out.hIndex, out.hSerial, gap, teleportEdge ? 1 : 0);
+        b[sizeof(b) - 1] = '\0'; coop::logLine(b);
+    }
+    engine::applyRaw(c, pe);
+    engine::applyMotion(c, out.cMoving != 0, out.cSpeed, out.cMotionX, out.cMotionY, out.cMotionZ);
+    engine::applyPhysMotion(c, out.cMotionX, out.cMotionY, out.cMotionZ, out.cSpeed);
+    d.haveDest = false;
+}
+
 void Replicator::applyTargets(GameWorld* gw) {
     (void)gw;
     unsigned long now = nowMs();
@@ -1178,6 +1218,7 @@ void Replicator::applyTargets(GameWorld* gw) {
             Key tk; tk.t = out.sType; tk.c = out.sContainer; tk.cs = out.sContainerSerial;
             tk.i = out.sIndex; tk.s = out.sSerial;
             Character* wantTgt = bodyForKey(tk, 0, 0);
+            d.fightsUs = ownHands_.find(tk) != ownHands_.end();
             // The copy is engaged with the WRONG body (the local brawl grabbed it).
             // Judged on BODIES, not hands: comparing the local target hand with
             // the wire key latched "wrong" for the right body under a re-keyed or
@@ -1362,7 +1403,9 @@ void Replicator::applyTargets(GameWorld* gw) {
             // _002001_s2: 110 and 52 snaps of copies that kept fighting 20+ u off;
             // steering there whenever the source stood still doubled the
             // persistent snaps, runs 20261024_005408 / _005410_s2).
-            if (haveActual) {
+            if (syncedFights_ && !isSquad && !d.fightsUs && haveActual) {
+                placeFighter(c, d, out, ax, ay, az, teleportEdge, now);
+            } else if (haveActual) {
                 bool arming = !hostWaiting && !localFighting &&
                               d.combatOrders <= COMBAT_REISSUE_CAP;
                 float drift = dist3(ax, ay, az, out.x, out.y, out.z);
@@ -1517,6 +1560,8 @@ void Replicator::applyTargets(GameWorld* gw) {
                 ? dist3(ax, ay, az, out.x, out.y, out.z) : 0.0f;
             if ((now - d.combatSeenTick) < COMBAT_DISARM_MS &&
                 heldDrift <= combatBigSnapDist_) {
+                if (syncedFights_ && !isSquad && !d.fightsUs && haveActual)
+                    placeFighter(c, d, out, ax, ay, az, teleportEdge, now);
                 if (haveActual) { d.haveActual = true; d.lx = ax; d.ly = ay; d.lz = az; }
                 continue;
             }
@@ -1526,7 +1571,7 @@ void Replicator::applyTargets(GameWorld* gw) {
                     out.hIndex, out.hSerial, heldDrift, now - d.combatSeenTick);
                 b[sizeof(b) - 1] = '\0'; coop::logLine(b);
             }
-            d.combatArmed = false;
+            d.combatArmed = false; d.fightsUs = false;
             d.combatOrders = 0;
             d.combatTgtIdx = 0; d.combatTgtSer = 0;
             engine::clearGoals(c); // drop the stale attack goal before re-parking

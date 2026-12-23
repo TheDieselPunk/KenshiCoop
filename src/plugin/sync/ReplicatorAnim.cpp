@@ -19,7 +19,7 @@
 namespace coop {
 
 void Replicator::publishAnims(GameWorld* gw, NetLink& net, u32 ownerId) {
-    if (!animSync_ || !gw) return;
+    if (!(animSync_ || syncedFights_) || !gw) return;
     const unsigned long now = nowMs();
     if (now - animSampleMs_ < 200) return;
     animSampleMs_ = now;
@@ -34,6 +34,26 @@ void Replicator::publishAnims(GameWorld* gw, NetLink& net, u32 ownerId) {
         const Key& k = it->first;
         Character* c = engine::resolveCharByHand(k.i, k.s, k.t, k.c, k.cs);
         if (!c) continue;
+        if (!animSync_) {
+            // Synced fights only: world NPCs while they fight. When one stops, a
+            // row with no states hands its copy back to that client's engine.
+            if (ownHands_.find(k) != ownHands_.end()) continue;
+            AnimSent& f = animSent_[k];
+            engine::CombatRead cr;
+            if (engine::readCombat(c, &cr) && (cr.inCombat || cr.modeActive)) f.fightMs = now;
+            if (f.fightMs == 0) continue;
+            if (now - f.fightMs > 1000) {
+                f = AnimSent();
+                AnimRowWire& e = pkt.rows[pkt.count]; // zeroed: n = 0
+                e.hand[0] = k.t; e.hand[1] = k.c; e.hand[2] = k.cs; e.hand[3] = k.i; e.hand[4] = k.s;
+                if (++pkt.count == ANIM_ROWS_MAX) {
+                    net.queueAnim(pkt);
+                    memset(&pkt, 0, sizeof(pkt));
+                    pkt.type = (u8)PKT_ANIM; pkt.ownerId = ownerId;
+                }
+                continue;
+            }
+        }
         engine::AnimIdState st[16];
         unsigned int n = engine::readAnimIds(c, st, 16);
         for (unsigned int a = 0; a < n; ) // the wire id is one byte
@@ -108,17 +128,17 @@ void Replicator::publishAnims(GameWorld* gw, NetLink& net, u32 ownerId) {
 void Replicator::applyAnims(GameWorld* gw, Inbound& in) {
     std::deque<InboundAnim> got;
     in.drainAnims(got);
-    if (!animSync_ || !gw) return;
+    if (!(animSync_ || syncedFights_) || !gw) return;
     const unsigned long now = nowMs();
     for (std::deque<InboundAnim>::iterator it = got.begin(); it != got.end(); ++it) {
         const AnimPacket& p = it->pkt;
         for (unsigned int ri = 0; ri < p.count && ri < ANIM_ROWS_MAX; ++ri) {
             const AnimRowWire& r = p.rows[ri];
-            if (r.n == 0) continue; // an empty set would freeze the copy
             Key k; k.t = r.hand[0]; k.c = r.hand[1]; k.cs = r.hand[2]; k.i = r.hand[3]; k.s = r.hand[4];
             if (ownHands_.find(k) != ownHands_.end()) continue; // never our own body
             std::map<Key, HostBody>::const_iterator hb = hostBody_.find(k);
             if (hb != hostBody_.end() && now - hb->second.seenMs <= 1500) continue; // nor one we stream
+            if (r.n == 0) { animRecv_.erase(k); continue; } // released: the engine's again
             AnimRecv& a = animRecv_[k];
             a.n = r.n > ANIM_STATES_MAX ? ANIM_STATES_MAX : r.n;
             for (unsigned int s = 0; s < a.n; ++s) {
@@ -137,6 +157,8 @@ void Replicator::applyAnims(GameWorld* gw, Inbound& in) {
         if (now - a.recvMs > 2500) { animRecv_.erase(it++); continue; } // owner went quiet: engine's again
         const Key& k = it->first;
         if (ownHands_.find(k) != ownHands_.end()) { animRecv_.erase(it++); continue; }
+        std::map<Key, Driven>::const_iterator dv = targets_.find(k);
+        if (dv != targets_.end() && dv->second.fightsUs) { ++it; continue; } // its swings land our damage
         Character* c = bodyForKey(k, 0, 0);
         if (!c) { ++animNoBody_; ++it; continue; }
         float dt = (float)(now - a.tickMs) / 1000.0f;

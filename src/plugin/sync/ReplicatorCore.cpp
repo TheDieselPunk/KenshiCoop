@@ -52,7 +52,7 @@ Replicator::Replicator()
       quietRelapse_(0), crawlPhysRestore_(0),
       sitOrders_(0), detachUses_(0), noDetach_(false),
       dmgGuard_(false), reportCombat_(false), nextHitId_(1),
-      carrySync_(true), glide_(true), animSync_(false), animSampleMs_(0), animLogMs_(0),
+      carrySync_(true), glide_(true), animSync_(false), syncedFights_(false), animSampleMs_(0), animLogMs_(0),
       animRowsOut_(0), animRowsIn_(0), animApplied_(0), animForeign_(0), animNoBody_(0),
       furnSync_(true), chainSync_(true),
       stealthSync_(true), proneSync_(true),

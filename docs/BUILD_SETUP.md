@@ -132,6 +132,15 @@ Then enable **KenshiCoop** in Kenshi's Mods tab and look for
 Settings come from `coop_config.json` next to the DLL. `KENSHICOOP_*` environment
 variables override it; `src/plugin/core/Config.cpp` is the full list.
 
+Two experimental options, both off by default:
+
+- `"syncedFights": 1` (`KENSHICOOP_SYNCED_FIGHTS`): NPC copies in a fight stand
+  where their owner has them and play its animations. Only the host's value
+  counts. NPCs that attack one of your own characters keep the normal path on
+  your PC, because their local swings decide the damage.
+- `"animSync": 1` (`KENSHICOOP_ANIM`): shares the animations of every body. Set it
+  on every PC. It made `npc_sync` choppier (see KNOWN_BUGS).
+
 ## Part D - Two-client tests on one PC
 
 The runner needs no mouse or keyboard: it gets past the launcher, runs a scripted

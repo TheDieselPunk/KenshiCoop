@@ -322,6 +322,11 @@ struct Config {
     // stream the animations our bodies play, and play the owner's on its copies.
     bool          animSync;
 
+    // KENSHICOOP_SYNCED_FIGHTS / coop_config.json "syncedFights" (default OFF,
+    // experimental, the HOST's value counts for everyone): NPC copies in a fight
+    // stand and move exactly where their owner has them, and play its animations.
+    bool          syncedFights;
+
     // Developer tools (docs/DEVTOOLS.md), coop_config.json / env:
     //   devtools (KENSHICOOP_DEVTOOLS)        master switch, default OFF
     //   devOverlay (KENSHICOOP_DEV_OVERLAY)   in-world debug markers at start (Ctrl+F9 toggles)

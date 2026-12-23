@@ -25,7 +25,7 @@ typedef double         f64;
 // this header stays a definition file. When you bump PROTOCOL_VERSION, add the
 // matching entry at the bottom of that doc. The version is checked at handshake
 // and a mismatch is rejected (no back-compat).
-const u16 PROTOCOL_VERSION = 67; // 67: FactionPacket membership state (alliance, rank, variables)
+const u16 PROTOCOL_VERSION = 67; // 67: FactionPacket membership state (alliance, rank, variables); WelcomePacket.syncedFights
 
 // Session size: the host (player id 0) plus up to MAX_PLAYERS-1 joins (ids
 // 1..MAX_PLAYERS-1). Star topology: joins talk only to the host, which relays
@@ -165,6 +165,7 @@ struct WelcomePacket {
     u8  type;     // = PKT_WELCOME
     u16 version;  // host's PROTOCOL_VERSION (client re-checks)
     u32 playerId; // id the host assigned to this client (= its squad rank)
+    u8  syncedFights; // the host's "syncedFights" option; it decides for the whole session
 };
 
 // Roster edge (protocol 56, host -> joins). Joins only hear the host's
