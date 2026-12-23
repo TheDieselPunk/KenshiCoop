@@ -44,14 +44,11 @@ reproduces on a build without the change under test. Scenario names refer to
   - The host's Fuu is census-parked on the join 500-1100 u off, in the two slot-1
     runs only. The furniture events match on both sides in all six runs, so the
     "Fuu stays in furniture" report did not recur.
-- **Some test saves are stale.** `run_test.ps1` restores the fixtures from
-  `resources/coop_saves` before each run, but the stored copies themselves no
-  longer fit: `bedcage1` no longer has a bed or cage within 60 u of
-  the host's leader: `bed_put`, `cage_put` and `cage_peer_sync` fail with
-  `author put never landed` on 0.59.0's code too
-  (runs 20261024_012208 and _012210_s2). `pole_put` fails the same way on
-  `pole1`. Regenerating them (`KENSHICOOP_SETUP=bedcage` with
-  `KENSHICOOP_BAKESAVE`) overwrites those saves. Not done yet.
+- **`bed_put`, `cage_put`, `cage_peer_sync` and `pole_put`** used to fail with
+  `author put never landed`, put down to stale test saves (runs
+  20261024_012208 and _012210_s2). All four passed on 2026-12-23, clean and on
+  the bad-connection profile, with the saves unchanged. What changed is not
+  known.
 - **`combat_battle`**: `combat_snap_rate` fails 2 of 4 runs on 0.59.0's drive
   code (maxPersist 7 and 7, limit 6; runs
   20261024_003619 to _003624_s3), so the earlier "flaky" entry is a steady
@@ -72,11 +69,25 @@ reproduces on a build without the change under test. Scenario names refer to
   from `combat_order`. Not audited.
 - **`save_probe`** with `KENSHICOOP_SAVE_SYNC=0`: the join never finishes
   loading. Not investigated; probably the run setup rather than the mod.
-- **`load_sync`**: the host's probe building is never placed (`[build]
-  probe-place no template`), so the gate has no building to carry across the
-  load and fails with `hostSites=0 joinSites=0`. Same failure with and without
-  the hang watchdog (runs 20261023_212540 and 20261023_211821). The coordinated
-  load itself completes on both clients; the join's world swap took 9.5 s.
+- **`load_sync`** used to fail because the host's probe building was never
+  placed (`[build] probe-place no template`, runs 20261023_212540 and
+  20261023_211821). It passed all three runs on 2026-12-22 and 2026-12-23. What
+  changed is not known.
+- **`recruit_run`: the host's copy of a running recruit falls behind** (mod
+  bug, leg J, the join recruits). It fails 4 of 4 runs on `main` (5c3d9ad) and
+  5 of 6 on the build after it: p90 gap 78-131 u against a limit near 73, with
+  up to 14 hard snaps (`main` runs from 20261223_0505 on). Leg H, where the host
+  recruits, passed overnight. Not investigated.
+- **`combat_kill` expects the loser to stay down** (test bug). The enforced
+  knockout can wear off inside the judged window: in runs 20261223_001330 and
+  _001522 the host sent the wake-up (`ev=3`) 8 s and 14 s after the knockout and
+  the join followed it, yet the gate failed at down-after 0.22 and 0.51. It
+  should stop judging at the wake-up. Run 20261223_051458 failed differently:
+  the host sent the knockout with `actor=0,0`, so nobody was credited.
+- **`leader_move` on the bad-connection profile** (`-Wan bad`) is close to its
+  limit: zeroFrac 0.27-0.69 against 0.55, over in 3 of 13 runs. The 4 runs on
+  `main` all passed (0.27-0.49), as did the 4 run in turn with them on the
+  build after it (0.38-0.49), with the same share of real stalls (0.04-0.09).
 
 ## Fixed after 0.59.0 (not released)
 
