@@ -296,6 +296,7 @@ void NetLink::queueBuildRemove(const BuildRemovePacket& pkt) { pushLocked(outCs_
 void NetLink::queueStealth(const StealthPacket& pkt) { pushLocked(outCs_, outStealth_, pkt); }
 
 void NetLink::queueCamHint(const CamHintPacket& pkt) { pushLocked(outCs_, outCamHint_, pkt); }
+void NetLink::queueAnim(const AnimPacket& pkt) { pushLocked(outCs_, outAnim_, pkt); }
 
 void NetLink::queueCellClaim(const CellClaimPacket& pkt) { pushLocked(outCs_, outCellClaim_, pkt); }
 
@@ -380,6 +381,7 @@ bool relayToJoins(u8 type) {
     case PKT_BUILD_PLACE:   case PKT_BUILD_STATE:   case PKT_BUILD_DOOR:
     case PKT_BUILD_REMOVE:  case PKT_NPC_CENSUS:    case PKT_INV_XFER:
     case PKT_CAM_HINT:      case PKT_WORLD_ITEM_CLAIM:  case PKT_NATIVE_TAKEN:
+    case PKT_ANIM:
     case PKT_CELL_CLAIM:    case PKT_INV_XFER_ACK:  case PKT_DEED:
     case PKT_FIXTURE:       case PKT_CHARGEN:       case PKT_JOIN_STATE:
         return true;
@@ -664,6 +666,7 @@ int ownerIdOffset(u8 type) {
     case PKT_LOAD_REQ:          return (int)offsetof(LoadReqPacket, ownerId);
     case PKT_LOAD_NACK:         return (int)offsetof(LoadNackPacket, ownerId);
     case PKT_CAM_HINT:          return (int)offsetof(CamHintPacket, ownerId);
+    case PKT_ANIM:              return (int)offsetof(AnimPacket, ownerId);
     case PKT_CELL_CLAIM:        return (int)offsetof(CellClaimPacket, ownerId);
     default:                    return -1;
     }
@@ -1577,6 +1580,14 @@ void NetLink::threadLoop() {
                             && inbound_) {
                             inbound_->pushLoadNack(ln.ownerId, ln);
                         }
+                    } else if (type == PKT_ANIM) {
+                        // Animation mirror: latest wins per body.
+                        AnimPacket anp;
+                        if (readPacket(ev.packet->data, (unsigned)ev.packet->dataLength, &anp)
+                            && inbound_) {
+                            if (anp.count > ANIM_ROWS_MAX) anp.count = (u8)ANIM_ROWS_MAX;
+                            inbound_->pushAnim(anp.ownerId, anp);
+                        }
                     } else if (type == PKT_CAM_HINT) {
                         // Camera hint (protocol 43): latest-wins interest
                         // anchor. Accepted in BOTH directions - the attention
@@ -2197,6 +2208,18 @@ void NetLink::threadLoop() {
         // Drain + send any queued camera hints on CH_UNRELIABLE (protocol
         // 43, both directions, ~1 Hz). Latest wins; a lost hint is replaced
         // by the next one a second later.
+        {   // Animation mirror rows on CH_UNRELIABLE: a lost row
+            // is replaced by the next sample a fraction of a second later.
+            std::vector<AnimPacket> anims;
+            EnterCriticalSection(&outCs_);
+            anims.swap(outAnim_);
+            LeaveCriticalSection(&outCs_);
+            for (size_t i = 0; i < anims.size(); ++i) {
+                ENetPacket* out = enet_packet_create(&anims[i], sizeof(AnimPacket),
+                                                     0 /*unreliable*/);
+                sendOut(out, CH_UNRELIABLE);
+            }
+        }
         std::vector<CamHintPacket> camHints;
         EnterCriticalSection(&outCs_);
         camHints.swap(outCamHint_);

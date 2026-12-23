@@ -137,6 +137,7 @@
     <ClCompile Include="game\EngineSpawnCombat.cpp" />
     <ClCompile Include="game\EngineCharState.cpp" />
     <ClCompile Include="game\EngineWorld.cpp" />
+    <ClCompile Include="game\EngineAnim.cpp" />
     <!-- Diagnostic probes (spike 401/451/402): HARNESS-ONLY, excluded from the
          shipped Release DLL like the Scenario*.cpp harness (Phase 5e). Its only
          callers are the probe scenarios, which are themselves Release-excluded. -->
@@ -151,6 +152,7 @@
     <ClCompile Include="sync\ReplicatorAuthority.cpp" />
     <ClCompile Include="sync\ReplicatorSpawn.cpp" />
     <ClCompile Include="sync\ReplicatorItems.cpp" />
+    <ClCompile Include="sync\ReplicatorAnim.cpp" />
     <ClCompile Include="sync\ReplicatorChannels.cpp" />
     <ClCompile Include="sync\SaveXfer.cpp" />
     <ClCompile Include="sync\ReplicatorDev.cpp" />

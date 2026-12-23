@@ -2575,6 +2575,20 @@ bool chargenExport(Character* c, std::vector<unsigned char>& out);
 bool chargenApply(Character* c, const std::vector<unsigned char>& bod2, const char* name);
 // ---- end CharCreate ----
 
+// Animation mirror. One state by the engine's numeric id.
+struct AnimIdState {
+    unsigned int id;
+    float time, weight;
+};
+// The enabled states of the body with weight > 0.02 (unsorted). 0 = none / no body.
+unsigned int readAnimIds(Character* c, AnimIdState* out, unsigned int maxOut);
+// Make the body play exactly these states: listed ones enabled at the given
+// weight and time (wrapped / clamped to the state's own length), every other
+// enabled state switched off. Returns the number set, -1 when the body has no
+// animation set here. *foreign = states the engine had enabled that were not
+// listed (how often it fights us).
+int applyAnimSet(Character* c, const AnimIdState* in, unsigned int n, unsigned int* foreign);
+
 } // namespace engine
 } // namespace coop
 

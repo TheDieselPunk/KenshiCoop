@@ -196,6 +196,8 @@ void loadConfig(Config& c) {
     {
         std::string g = envOr("KENSHICOOP_GLIDE", fileOr(f, "glide", "1").c_str());
         c.glide = !(g == "0" || g == "false" || g == "off");
+        std::string an = envOr("KENSHICOOP_ANIM", fileOr(f, "animSync", "0").c_str());
+        c.animSync = an == "1" || an == "true" || an == "on";
     }
     // Developer tools (docs/DEVTOOLS.md). Master switch "devtools" (default OFF:
     // no sockets, hooks, files or per-tick probes); the rest refine it.
@@ -440,7 +442,8 @@ std::string describeConfig(const Config& c) {
         { "med",     c.medSync },      { "speed",   c.speedSync },
         { "speedCombatCap", c.speedCombatCap },
         { "stats",   c.statsSync },    { "carry",   c.carrySync },
-        { "glide",   c.glide },        { "devtools", c.devtools },
+        { "glide",   c.glide },        { "anim",    c.animSync },
+        { "devtools", c.devtools },
         { "furn",    c.furnSync },     { "chain",   c.chainSync },
         { "stealth", c.stealthSync },  { "prone",   c.proneSync },
         { "money",   c.moneySync },

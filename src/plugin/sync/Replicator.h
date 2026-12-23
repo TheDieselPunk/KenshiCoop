@@ -191,6 +191,11 @@ public:
     // native on each machine's local pair. KENSHICOOP_CARRY_SYNC=0 disables.
     void setCarrySync(bool v) { carrySync_ = v; }
     void setGlide(bool v) { glide_ = v; }
+    // Animation mirror: the owner streams what its bodies play,
+    // copies play exactly that. publishAnims/applyAnims run every tick.
+    void setAnimSync(bool v) { animSync_ = v; }
+    void publishAnims(GameWorld* gw, NetLink& net, u32 ownerId);
+    void applyAnims(GameWorld* gw, Inbound& in);
 
     // Developer tools (devtools/DevTools.h): every player-squad character as
     // this client sees it this tick - own bodies from the local squad, driven
@@ -2377,6 +2382,23 @@ private:
     // Carried-body sync (protocol 18): master enable (KENSHICOOP_CARRY_SYNC).
     bool                 carrySync_;
     bool                 glide_;      // squad glide regime enable (Config::glide)
+    bool                 animSync_;   // animation mirror
+    struct AnimSent {
+        unsigned int sig; unsigned long ms;
+        // previous sample, for the per-state rate
+        unsigned int pn; unsigned int pid[16]; float pt[16]; float prate[16]; unsigned long pms;
+        AnimSent() : sig(0), ms(0), pn(0), pms(0) {}
+    };
+    struct AnimRecv {
+        unsigned int n; unsigned int id[ANIM_STATES_MAX];
+        float w[ANIM_STATES_MAX], t[ANIM_STATES_MAX], rate[ANIM_STATES_MAX];
+        unsigned long recvMs, tickMs;
+        AnimRecv() : n(0), recvMs(0), tickMs(0) {}
+    };
+    std::map<Key, AnimSent> animSent_;
+    std::map<Key, AnimRecv> animRecv_;
+    unsigned long        animSampleMs_, animLogMs_;
+    unsigned int         animRowsOut_, animRowsIn_, animApplied_, animForeign_, animNoBody_;
     bool                 furnSync_;
     // Chained/pole prisoner sync (protocol 41): master enable
     // (KENSHICOOP_CHAIN_SYNC). Sub-gate within the furniture pipeline.

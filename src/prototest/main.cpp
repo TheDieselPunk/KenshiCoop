@@ -399,6 +399,8 @@ static void testSizes() {
     CHECK_EQ("PKT_NATIVE_TAKEN id", (int)PKT_NATIVE_TAKEN, 54);
     CHECK_EQ("PKT_JOIN_STATE id", (int)PKT_JOIN_STATE, 55);
     CHECK_EQ("PKT_MODLIST id", (int)PKT_MODLIST, 57);
+    CHECK_EQ("PKT_ANIM id", (int)PKT_ANIM, 58);
+    CHECK_EQ("sizeof(AnimPacket)", sizeof(AnimPacket), 414);
     CHECK_EQ("sizeof(ModListHeader)", sizeof(ModListHeader), 9);
     // `count` must remain the LAST header field: the entry array is framed immediately
     // after it, so inserting `flags` anywhere else would shift the payload.
@@ -520,6 +522,7 @@ static void testRoundTrips() {
     roundTrip<NativeTakenPacket>("NativeTakenPacket", (u8)PKT_NATIVE_TAKEN);
     roundTrip<JoinStatePacket>("JoinStatePacket", (u8)PKT_JOIN_STATE);
     roundTrip<ModListHeader>("ModListHeader", (u8)PKT_MODLIST);
+    roundTrip<AnimPacket>("AnimPacket", (u8)PKT_ANIM);
 
     CHECK("packetType(null) == 0", packetType(0, 10) == 0);
     unsigned char b0[1] = { 0 };

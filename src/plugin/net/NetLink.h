@@ -177,6 +177,7 @@ public:
     // MAIN thread: queue an UNRELIABLE camera hint (protocol 43, either
     // direction, ~1 Hz). Latest wins; loss just delays the anchor one hint.
     void queueCamHint(const CamHintPacket& pkt);
+    void queueAnim(const AnimPacket& pkt);
 
     // MAIN thread: queue a RELIABLE cell claim (protocol 49, either direction,
     // ~1 Hz). Reliable because a dropped claim reverts the cell to host
@@ -368,6 +369,7 @@ private:
     std::vector<StealthPacket>   outStealth_;
     // Unreliable camera hints (protocol 43, ~1 Hz latest-wins). Guarded by outCs_.
     std::vector<CamHintPacket>   outCamHint_;
+    std::vector<AnimPacket>      outAnim_;
     // Reliable cell claims (protocol 49, ~1 Hz on change + re-assert). Guarded by outCs_.
     std::vector<CellClaimPacket> outCellClaim_;
     // Reliable runtime-spawn query/description packets (protocol 21). Guarded by outCs_.

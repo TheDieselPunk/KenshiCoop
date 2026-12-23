@@ -318,6 +318,10 @@ struct Config {
     // trailing to the 150 u snap. 0 = walk drive + snap gate only.
     bool          glide;
 
+    // KENSHICOOP_ANIM / coop_config.json "animSync" (default OFF, experimental):
+    // stream the animations our bodies play, and play the owner's on its copies.
+    bool          animSync;
+
     // Developer tools (docs/DEVTOOLS.md), coop_config.json / env:
     //   devtools (KENSHICOOP_DEVTOOLS)        master switch, default OFF
     //   devOverlay (KENSHICOOP_DEV_OVERLAY)   in-world debug markers at start (Ctrl+F9 toggles)

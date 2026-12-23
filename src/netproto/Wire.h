@@ -95,8 +95,9 @@ enum PacketType {
     PKT_NATIVE_TAKEN     = 54,// RELIABLE save-native ground item picked up (any -> all, protocol 61); NativeTakenPacket
     PKT_JOIN_STATE       = 55,// RELIABLE squad name / faction name / permanent-job row (protocol 64); JoinStatePacket
     PKT_TRADE            = 56,// RELIABLE trader lock + shop hand-over (protocol 65); TradeHeader + InvItemEntry tail
-    // No version bump: a build without it ignores the unknown type.
-    PKT_MODLIST          = 57 // RELIABLE sender's active mods (host <-> join, on connect); ModListHeader + text
+    // No version bump for these two: a build without them ignores the unknown type.
+    PKT_MODLIST          = 57,// RELIABLE sender's active mods (host <-> join, on connect); ModListHeader + text
+    PKT_ANIM             = 58 // UNRELIABLE skeletal animation states of streamed bodies; AnimPacket
 };
 
 // One-shot transition events carried on the RELIABLE channel. Continuous state
@@ -1773,6 +1774,37 @@ struct NpcCensusHeader {
 
 // Hard cap on hands per census packet (512 * 20 B = ~10 KB, fragmented fine).
 const unsigned int NPC_CENSUS_MAX = 512;
+
+// Animation mirror (UNRELIABLE, owner -> everyone, change-gated at
+// ~5 Hz). A copy used to be handed a position and an order and left to animate
+// itself, so what a join saw a monster DO in a fight was its own engine's guess.
+// The owner now names the skeletal animation states its body is actually
+// playing (the engine's own numeric ids - small and identical on every client
+// that loaded the same data) with weight and time position; the receiver
+// enables exactly those on its copy and advances the time between rows.
+const u32 ANIM_ROWS_MAX   = 8;
+const u32 ANIM_STATES_MAX = 6;
+struct AnimStateWire {
+    u8  id;      // engine animation-state id
+    u8  weight;  // 0..255 = 0..1
+    u16 timeMs;  // time position, milliseconds (clamped)
+    u8  rate;    // how fast the owner's time position moves, 1/30 per wall second.
+                 // 0 = it stands still: many tracks are POSE LIBRARIES ("postures",
+                 // "neck set") whose time selects a pose and never advances.
+                 // Advancing them on the copy flipped every body through all its
+                 // postures - crouch, stand, crouch (ArchKenshiCoop's first run of this).
+};
+struct AnimRowWire {
+    u32           hand[5]; // the body, readObjectHand layout
+    u8            n;       // states used
+    AnimStateWire st[ANIM_STATES_MAX];
+};
+struct AnimPacket {
+    u8          type;    // = PKT_ANIM
+    u32         ownerId; // network player id of the sender
+    u8          count;   // rows used
+    AnimRowWire rows[ANIM_ROWS_MAX];
+};
 
 // Camera hint (protocol 43, BOTH directions, ~1 Hz UNRELIABLE latest-wins):
 // the sender's camera world center, so the receiver can anchor an interest

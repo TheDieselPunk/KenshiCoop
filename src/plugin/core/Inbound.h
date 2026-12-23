@@ -397,6 +397,10 @@ struct InboundLoadNack {
 
 // One received camera hint (protocol 43, host side): the join's camera world
 // center, folded into interestCenters as an extra anchor. Latest wins.
+struct InboundAnim {
+    u32        ownerId;
+    AnimPacket pkt;
+};
 struct InboundCamHint {
     u32           ownerId;
     CamHintPacket pkt;
@@ -500,7 +504,7 @@ public:
         charGen_(worldReset_),
         buildPlace_(worldReset_), buildState_(worldReset_),
         buildDoor_(worldReset_),  buildRemove_(worldReset_), stealth_(worldReset_, 512),
-        spawnReq_(worldReset_),   spawnInfo_(worldReset_),  camHint_(worldReset_, 64),
+        spawnReq_(worldReset_),   spawnInfo_(worldReset_),  camHint_(worldReset_, 64), anim_(worldReset_, 256),
         cellClaim_(worldReset_, 64) {
         InitializeCriticalSection(&cs_);
     }
@@ -795,6 +799,14 @@ public:
         EnterCriticalSection(&cs_); loadNack_.push_back(ln); LeaveCriticalSection(&cs_);
     }
     // NET thread: one received camera hint (protocol 43), owner-tagged.
+    // NET thread: one received animation mirror packet.
+    void pushAnim(u32 ownerId, const AnimPacket& pkt) {
+        InboundAnim a; a.ownerId = ownerId; a.pkt = pkt;
+        EnterCriticalSection(&cs_); anim_.push_back(a); LeaveCriticalSection(&cs_);
+    }
+    void drainAnims(std::deque<InboundAnim>& out) {
+        EnterCriticalSection(&cs_); out.swap(anim_); LeaveCriticalSection(&cs_);
+    }
     void pushCamHint(u32 ownerId, const CamHintPacket& pkt) {
         InboundCamHint ch; ch.ownerId = ownerId; ch.pkt = pkt;
         EnterCriticalSection(&cs_); camHint_.push_back(ch); LeaveCriticalSection(&cs_);
@@ -1049,6 +1061,7 @@ private:
     WorldQ<InboundSpawnReq>        spawnReq_;
     WorldQ<InboundSpawnInfo>       spawnInfo_;
     WorldQ<InboundCamHint>         camHint_;
+    WorldQ<InboundAnim>            anim_;
     WorldQ<InboundCellClaim>       cellClaim_;
 
     // SESSION-PRESERVING: coordinated save (protocol 31) + load (protocol 32)
