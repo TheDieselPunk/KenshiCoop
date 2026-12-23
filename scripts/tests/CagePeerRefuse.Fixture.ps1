@@ -119,6 +119,33 @@ finally {
 }
 
 Write-Host ""
+# bed_peer (Test-CagePeer -JoinPuts): the join puts the host's body to bed.
+$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("kc_bp_" + [Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+try {
+    $h = Join-Path $tmp "host.log"; $j = Join-Path $tmp "join.log"
+    foreach ($ejected in $false, $true) {
+        $head = @("[10:00:00.000] KenshiCoop: gameplay started", "[10:00:00.100] CLOCKSYNC offset=0 rtt=10",
+                  "[10:00:00.200] SCENARIO FURN L1 hand=1,500 kind=1")
+        $jl = $head + ((Stamp $PutMs) + " SCENARIO FURNACT join put hand=1,500 kind=1 ok=1")
+        $hl = $head + ((Stamp 44000) + " SCENARIO FURNACT host out hand=1,500 kind=1 ok=1")
+        if ($ejected) { $jl += (Stamp 17100) + " [furn] HEAL EXIT occ=1,500 kind=1 ok=1" }
+        else {
+            $jl += (Stamp ($PutMs + 50)) + " [furn] SEND PEER-ENTER id=7 occ=1,500 furn=9,9 kind=1"
+            $hl += (Stamp ($PutMs + 100)) + " [furn] RECV ENTER id=7 occ=1,500 furn=9,9 kind=1 ok=1"
+        }
+        for ($ms = 500; $ms -le 56000; $ms += 500) {
+            $in = [int]($ms -gt $PutMs -and $ms -lt $(if ($ejected) { 17100 } else { 44000 }))
+            $jl += (Furn -Ms $ms -In $in -X 100.0)
+            $hl += (Furn -Ms $ms -In $(if ($ejected) { 0 } else { $in }) -X 100.0)
+        }
+        $jl | Set-Content -Path $j -Encoding UTF8; $hl | Set-Content -Path $h -Encoding UTF8
+        Reset-GateResults
+        $want = if ($ejected) { 'FAIL' } else { 'PASS' }
+        Check "bed_peer is $want when ejected=$ejected" ((Test-CagePeer -HostFile $h -JoinFile $j -JoinPuts) -eq $want)
+    }
+} finally { Remove-Item -Recurse -Force -Path $tmp -ErrorAction SilentlyContinue }
+
 if ($script:failed -eq 0) { Write-Host "cage_peer_refuse fixture: all checks passed - PASS" }
 else { Write-Host "cage_peer_refuse fixture: $script:failed check(s) FAILED" }
 exit $script:failed

@@ -1321,37 +1321,43 @@ function Test-PolePut {
 #   exit-clean - after the join's owner-side out, both sides' final series
 #                read in=0.
 function Test-CagePeer {
-    param([string]$HostFile, [string]$JoinFile, [int]$MaxLatencyMs = 12000)
+    param([string]$HostFile, [string]$JoinFile, [int]$MaxLatencyMs = 12000, [switch]$JoinPuts)
+    # -JoinPuts (bed_peer_sync): the join places the host's body, into the bed.
+    $gate = 'cage_peer'; $tag = 'CAGE-PEER'; $kind = 2; $placer = 'host'; $owner = 'join'
+    if ($JoinPuts) {
+        $gate = 'bed_peer'; $tag = 'BED-PEER'; $kind = 1; $placer = 'join'; $owner = 'host'
+        $HostFile, $JoinFile = $JoinFile, $HostFile   # below: Host = placer, Join = owner
+    }
     $mk = Select-String -Path $JoinFile -Pattern 'SCENARIO FURN L1 hand=(\d+),(\d+)' -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($null -eq $mk) {
-        Write-Host "  CAGE-PEER FAIL - L1 never latched on the join"
-        return (Add-GateResult -Name "cage_peer" -Status FAIL -Detail "no L1 latch")
+        Write-Host "  $tag FAIL - the subject never latched on the $owner"
+        return (Add-GateResult -Name $gate -Status FAIL -Detail "no L1 latch")
     }
     $subj = ($mk.Matches[0].Groups[1].Value + ',' + $mk.Matches[0].Groups[2].Value)
     $bad = @(); $m = @{}
 
     # Author-side markers: the host's put landed, the join's out landed.
-    $pk = Select-String -Path $HostFile -Pattern 'SCENARIO FURNACT host put hand=[\d,]+ kind=2 ok=1' -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -eq $pk) { $bad += "host put never landed (no ok=1 marker)" }
-    $ok2 = Select-String -Path $JoinFile -Pattern 'SCENARIO FURNACT join out hand=[\d,]+ kind=2 ok=1' -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -eq $ok2) { $bad += "join out never landed (no ok=1 marker)" }
+    $pk = Select-String -Path $HostFile -Pattern "SCENARIO FURNACT $placer put hand=[\d,]+ kind=$kind ok=1" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $pk) { $bad += "$placer put never landed (no ok=1 marker)" }
+    $ok2 = Select-String -Path $JoinFile -Pattern "SCENARIO FURNACT $owner out hand=[\d,]+ kind=$kind ok=1" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $ok2) { $bad += "$owner out never landed (no ok=1 marker)" }
 
     # 1. Third-party authorship on the host.
     $authored = (Select-String -Path $HostFile -Pattern ('\[furn\] SEND PEER-ENTER id=\d+ occ=' + [regex]::Escape($subj)) -Quiet)
-    if (-not $authored) { $bad += "host never authored SEND PEER-ENTER for L1" }
+    if (-not $authored) { $bad += "$placer never authored SEND PEER-ENTER for L1" }
     # 2. Own-body apply on the join.
     $applied = (Select-String -Path $JoinFile -Pattern ('\[furn\] RECV ENTER id=\d+ occ=' + [regex]::Escape($subj) + ' .*ok=1') -Quiet)
-    if (-not $applied) { $bad += "join never applied the enter to its own body" }
+    if (-not $applied) { $bad += "$owner never applied the enter to its own body" }
 
     if ($bad.Count -eq 0) {
-        $Tp = Get-MarkerTimeMs -File $HostFile -Pattern 'SCENARIO FURNACT host put '
-        $Td = Get-MarkerTimeMs -File $JoinFile -Pattern 'SCENARIO FURNACT join out '
+        $Tp = Get-MarkerTimeMs -File $HostFile -Pattern "SCENARIO FURNACT $placer put "
+        $Td = Get-MarkerTimeMs -File $JoinFile -Pattern "SCENARIO FURNACT $owner out "
         $J = Get-FurnSeries -File $JoinFile -HandIS $subj
         $H = Get-FurnSeries -File $HostFile -HandIS $subj
         # 3. Occupancy on the JOIN (its own body entered the cage).
-        $jIn = @($J | Where-Object { $_.t -ge $Tp -and $_.t -le $Td -and $_.in -eq 2 })
+        $jIn = @($J | Where-Object { $_.t -ge $Tp -and $_.t -le $Td -and $_.in -eq $kind })
         if ($jIn.Count -lt 1) {
-            $bad += "join's own body never read in=2"
+            $bad += "$owner's own body never read in=$kind"
         } else {
             $enterLat = [int]($jIn[0].t - $Tp)
             $m["EnterLatMs"] = $enterLat
@@ -1361,8 +1367,8 @@ function Test-CagePeer {
         # entered, no in=0 dwell inside the hold window (2 consecutive samples
         # = ~1 s, well under the old 3 s eject-repark cycle's visibility).
         $healExit = (Select-String -Path $HostFile -Pattern ('\[furn\] HEAL EXIT occ=' + [regex]::Escape($subj)) -Quiet)
-        if ($healExit) { $bad += "host self-heal EJECTED the body (HEAL EXIT fired)" }
-        $hIn = @($H | Where-Object { $_.t -ge $Tp -and $_.t -le $Td -and $_.in -eq 2 })
+        if ($healExit) { $bad += "$placer self-heal EJECTED the body (HEAL EXIT fired)" }
+        $hIn = @($H | Where-Object { $_.t -ge $Tp -and $_.t -le $Td -and $_.in -eq $kind })
         if ($hIn.Count -ge 1) {
             $zeros = 0; $maxZeros = 0
             foreach ($s in @($H | Where-Object { $_.t -ge $jIn[0].t -and $_.t -le ($Td - 1000) })) {
@@ -1370,19 +1376,19 @@ function Test-CagePeer {
                 else { $zeros = 0 }
             }
             $m["HostZeroDwell"] = $maxZeros
-            if ($maxZeros -ge 4) { $bad += "host copy left the cage mid-hold ($maxZeros consecutive in=0 samples)" }
+            if ($maxZeros -ge 4) { $bad += "$placer copy left the furniture mid-hold ($maxZeros consecutive in=0 samples)" }
         } else {
-            $bad += "host copy never read in=2 (put never took?)"
+            $bad += "$placer copy never read in=$kind (put never took?)"
         }
         # 5. Exit clean: both final samples read in=0.
-        if ($J.Count -ge 1 -and $J[$J.Count-1].in -ne 0) { $bad += "join's final sample still occupied (in=$($J[$J.Count-1].in))" }
-        if ($H.Count -ge 1 -and $H[$H.Count-1].in -ne 0) { $bad += "host's final sample still occupied (in=$($H[$H.Count-1].in))" }
+        if ($J.Count -ge 1 -and $J[$J.Count-1].in -ne 0) { $bad += "$owner's final sample still occupied (in=$($J[$J.Count-1].in))" }
+        if ($H.Count -ge 1 -and $H[$H.Count-1].in -ne 0) { $bad += "$placer's final sample still occupied (in=$($H[$H.Count-1].in))" }
     }
 
     $v = if ($bad.Count -eq 0) { "PASS" } else { "FAIL" }
     $detail = $bad -join "; "
-    Write-Host "  CAGE-PEER $v - authored=$authored applied=$applied enterLat=$($m.EnterLatMs)ms hostZeroDwell=$($m.HostZeroDwell) $detail"
-    return (Add-GateResult -Name "cage_peer" -Status $v `
+    Write-Host "  $tag $v - authored=$authored applied=$applied enterLat=$($m.EnterLatMs)ms hostZeroDwell=$($m.HostZeroDwell) $detail"
+    return (Add-GateResult -Name $gate -Status $v `
                 -Metrics @{ authored = $authored; applied = $applied
                             enterLatMs = $m.EnterLatMs; hostZeroDwell = $m.HostZeroDwell } -Detail $detail)
 }

@@ -914,7 +914,12 @@ void Replicator::applyTargets(GameWorld* gw) {
                     }
                     downish = false;
                 }
-                if (streamNpcs_ && isSquad && downish) {
+                // ...or, on a join, by OUR player to the HOST's body (carrying the
+                // host's unconscious character to a bed): the join streams no NPCs,
+                // so nobody authored that edge and HEAL EXIT threw the body out 3 s
+                // later (ArchKenshiCoop fix26).
+                const bool hostBodyHere = !streamNpcs_ && d.author == (u32)CELL_OWNER_HOST;
+                if ((streamNpcs_ || hostBodyHere) && isSquad && downish) {
                     // Not ours to author: another world authority is (or will
                     // be) sending it, so only HOLD the self-heal exit below.
                     authorPeerEnter(gw, d, out, lfr.furn, localKind,

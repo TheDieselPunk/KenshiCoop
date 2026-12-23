@@ -1073,6 +1073,18 @@
             Tier = 'full'; WanVariant = $true
         }
 
+        # bed_peer_sync: the roles swapped - the JOIN puts the HOST's knocked-out
+        # leader into the baked Camp Bed. The join must author the enter (it is no
+        # world authority), the host must apply it to its own body, and the join's
+        # copy must not be thrown out 3 s later.
+        bed_peer_sync = @{
+            Save = 'bedcage1'; Setup = ''; Tolerance = 3.0
+            PrimaryGate = 'bed_peer'
+            Gating   = @('bed_peer', 'clock_sync')
+            Advisory = @('smoothness', 'anim_truth', 'march')
+            Tier = 'full'; WanVariant = $true
+        }
+
         # cage_peer_refuse: the same placement REFUSED by its owner - the host
         # sim knocks out and cages its copy of the join's leader while the
         # join's own body stays up (the world_parity jailed-PC desync: the

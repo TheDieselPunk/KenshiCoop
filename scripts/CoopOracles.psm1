@@ -127,6 +127,7 @@ function Invoke-OneOracle {
         "chain_put"     { return (Test-FurnPut         -HostFile $HostLog -JoinFile $JoinLog -Kind 3) }
         "pole_put"      { return (Test-FurnPut         -HostFile $HostLog -JoinFile $JoinLog -Kind 4 -InKind 2) }
         "cage_peer"     { return (Test-CagePeer        -HostFile $HostLog -JoinFile $JoinLog) }
+        "bed_peer"      { return (Test-CagePeer        -HostFile $HostLog -JoinFile $JoinLog -JoinPuts) }
         "cage_peer_refuse" { return (Test-CagePeerRefuse -HostFile $HostLog -JoinFile $JoinLog) }
         "sneak_probe"   { return (Test-SneakProbe      -HostFile $HostLog) }
         "spawn_probe"   { return (Test-SpawnProbe      -HostFile $HostLog -JoinFile $JoinLog) }

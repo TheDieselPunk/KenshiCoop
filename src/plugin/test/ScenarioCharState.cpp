@@ -1463,10 +1463,16 @@ private:
 // PEER-ENTER (down=0), so the host must stop holding after FURN_PEER_REFUSE_MS,
 // eject the copy, and - once the scenario stops re-topping the KO at the eject
 // - wake it back onto its owner. Test-CagePeerRefuse gates it.
+//
+// bed_peer_sync: cage_peer_sync with the roles swapped - the JOIN puts the HOST's
+// knocked-out leader (still logged as L1) into the baked Camp Bed, and the host
+// takes its own body out at t=44s.
 class CagePeerScenario : public TimedScenario {
 public:
-    explicit CagePeerScenario(bool refuse)
-        : TimedScenario(refuse ? "cage_peer_refuse" : "cage_peer_sync", 0), refuse_(refuse),
+    explicit CagePeerScenario(bool refuse, bool joinPuts = false)
+        : TimedScenario(joinPuts ? "bed_peer_sync"
+                        : refuse ? "cage_peer_refuse" : "cage_peer_sync", 0), refuse_(refuse),
+          joinPuts_(joinPuts), kind_(joinPuts ? 1 : 2),
           recvCount_(0), lastLogMs_(0), haveL1_(false),
           lastHoldMs_(0), downDone_(false), putDone_(false), outDone_(false),
           putOk_(false), lastPutMs_(0), hostDownDone_(false), released_(false) {}
@@ -1475,12 +1481,13 @@ public:
 
     virtual bool onTick(const ScenarioContext& ctx) {
         if (!haveL1_) latchL1(ctx);
+        const bool placer = joinPuts_ ? !ctx.isHost : ctx.isHost;
 
-        if (!ctx.isHost && haveL1_ && !refuse_) {
-            // Owner-side KO + hold (the join owns L1).
+        if (!placer && haveL1_ && !refuse_) {
+            // Owner-side KO + hold (the subject's owner is the other client).
             if (!downDone_ && ctx.elapsedMs >= DOWN_AT_MS) {
                 bool ok = engine::orderDownSubject(ctx.gw, l1Hand_);
-                logAct("join down", ok);
+                logAct(joinPuts_ ? "host down" : "join down", ok);
                 downDone_ = true;
             }
             if (downDone_ && ctx.elapsedMs < HOLD_UNTIL_MS &&
@@ -1490,20 +1497,20 @@ public:
                     l1Hand_[3], l1Hand_[4], l1Hand_[0], l1Hand_[1], l1Hand_[2]);
                 if (c) engine::holdDown(c);
             }
-            // Owner-authored exit: the join frees its own body.
+            // Owner-authored exit: the owner frees its own body.
             if (!outDone_ && ctx.elapsedMs >= OUT_AT_MS) {
-                bool ok = engine::putSubjectInFurniture(ctx.gw, l1Hand_, KIND, false);
-                logAct("join out", ok);
+                bool ok = engine::putSubjectInFurniture(ctx.gw, l1Hand_, kind_, false);
+                logAct(joinPuts_ ? "host out" : "join out", ok);
                 outDone_ = true;
             }
         }
-        if (ctx.isHost && haveL1_ && ctx.elapsedMs >= PUT_AT_MS &&
+        if (placer && haveL1_ && ctx.elapsedMs >= PUT_AT_MS &&
             ctx.elapsedMs < OUT_AT_MS &&
             (!putDone_ || (!putOk_ && ctx.elapsedMs - lastPutMs_ >= 3000))) {
-            // The guard action: the HOST places the peer-owned driven copy.
+            // The guard / helper action: the placer moves its peer-owned driven copy.
             lastPutMs_ = ctx.elapsedMs;
-            putOk_ = engine::putSubjectInFurniture(ctx.gw, l1Hand_, KIND, true);
-            if (!putDone_) { logAct("host put", putOk_); putDone_ = true; }
+            putOk_ = engine::putSubjectInFurniture(ctx.gw, l1Hand_, kind_, true);
+            if (!putDone_) { logAct(joinPuts_ ? "join put" : "host put", putOk_); putDone_ = true; }
         }
         if (refuse_ && ctx.isHost && haveL1_) tickHostKo(ctx);
 
@@ -1525,16 +1532,16 @@ public:
 
         unsigned long dur = ctx.isHost ? HOST_DURATION_MS : JOIN_DURATION_MS;
         if (ctx.elapsedMs >= dur) {
-            passed_ = ctx.isHost ? (putDone_ && putOk_)
-                                 : (refuse_ ? recvCount_ >= 1
-                                            : (downDone_ && outDone_ && recvCount_ >= 1));
+            passed_ = placer ? (putDone_ && putOk_)
+                             : (refuse_ ? recvCount_ >= 1
+                                        : (downDone_ && outDone_ &&
+                                           (ctx.isHost || recvCount_ >= 1)));
             return true;
         }
         return false;
     }
 
 private:
-    static const int           KIND = 2; // cage (setPrisonMode)
     static const unsigned long DOWN_AT_MS      = 8000;
     static const unsigned long HOST_KO_AT_MS   = 10000;
     static const unsigned long PUT_AT_MS       = 14000;
@@ -1573,20 +1580,20 @@ private:
     void latchL1(const ScenarioContext& ctx) {
         EntityState sq[MAX_SQUAD];
         unsigned int n = engine::captureSquad(ctx.gw, false, sq, MAX_SQUAD);
-        int idx = tabLeaderIdx(sq, n, 1);
+        int idx = tabLeaderIdx(sq, n, joinPuts_ ? 0u : 1u);
         if (idx < 0) return;
         handFromEntity(sq[idx], l1Hand_);
         haveL1_ = true;
         char b[128];
         _snprintf(b, sizeof(b) - 1, "SCENARIO FURN L1 hand=%u,%u kind=%d",
-                  l1Hand_[3], l1Hand_[4], KIND);
+                  l1Hand_[3], l1Hand_[4], kind_);
         b[sizeof(b) - 1] = '\0'; coop::logLine(b);
     }
 
     void logAct(const char* what, bool ok) {
         char b[144];
         _snprintf(b, sizeof(b) - 1, "SCENARIO FURNACT %s hand=%u,%u kind=%d ok=%d",
-                  what, l1Hand_[3], l1Hand_[4], KIND, ok ? 1 : 0);
+                  what, l1Hand_[3], l1Hand_[4], kind_, ok ? 1 : 0);
         b[sizeof(b) - 1] = '\0'; coop::logLine(b);
     }
 
@@ -1608,7 +1615,8 @@ private:
         b[sizeof(b) - 1] = '\0'; coop::logLine(b);
     }
 
-    bool          refuse_;
+    bool          refuse_, joinPuts_;
+    int           kind_; // 1 bed, 2 cage
     unsigned int  recvCount_;
     unsigned long lastLogMs_;
     bool          haveL1_;
@@ -2769,6 +2777,7 @@ Scenario* makeCharStateScenario(const std::string& name) {
     if (name == "pole_put")     return new FurnPutScenario(4);
     if (name == "cage_peer_sync") return new CagePeerScenario(false);
     if (name == "cage_peer_refuse") return new CagePeerScenario(true);
+    if (name == "bed_peer_sync") return new CagePeerScenario(false, true);
     if (name == "sneak_probe")  return new SneakProbeScenario();
     if (name == "sneak_pose")   return new SneakPoseScenario();
     if (name == "sneak_detect") return new SneakDetectScenario();
