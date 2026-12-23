@@ -2092,8 +2092,11 @@ bool writeBuildProgressByHand(const unsigned int bHand[5], float progress,
 // put peer mints ~terrain-height into the sky; grounding at x/z instead dropped
 // them below any placer who built on a slope or a foundation. Callers wanting a
 // building ON the ground pass terrainHeightAt() as `y`.
+// playerOwned: create it as the player faction's building (a peer's build-mode
+// placement) instead of an ownerless one.
 int placeBuildingAt(GameWorld* gw, const char* sid, float x, float y, float z,
-                    float heading, bool completed, unsigned int outHand[5]);
+                    float heading, bool completed, unsigned int outHand[5],
+                    bool playerOwned = false);
 // Probe convenience: pick a deterministic small BUILDING template, place it
 // leader-relative (fwd/side) with completed=false, and report everything the
 // probe logs. Returns 1 placed, 0 refused, -1 fault. wantDoor selects a

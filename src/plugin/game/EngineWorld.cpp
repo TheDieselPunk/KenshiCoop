@@ -555,8 +555,14 @@ void fillDeedDetail(GameWorld* gw, Building* b, DeedRead* r) {
     r->resolved = 1;
     Ogre::Vector3 p = ro->getPosition();
     r->x = p.x; r->y = p.y; r->z = p.z;
-    r->forSale = b->isForSale() ? 1 : 0;
-    r->shop    = b->isAShop()   ? 1 : 0;
+    // isForSale() / isAShop() are NOT called any more. They were read once a
+    // second for every owned object just to print them in the log, and on the
+    // join the engine faulted inside the call for one of the session-placed
+    // objects (2026-11-21 23:57:40: an access violation in the lookup, then a
+    // runaway recursion and a stack overflow that no SEH frame can absorb -
+    // the join's game died). Nothing but log lines ever used the two values.
+    r->forSale = -1;
+    r->shop    = -1;
     if (b->owner) facSidOf(b->owner, r->ownerSid, sizeof(r->ownerSid));
     GameData* gd = ro->getGameData();
     if (gd) {
@@ -742,8 +748,8 @@ bool auditDeed(GameWorld* gw, const unsigned int bHand[5], DeedAudit* out) {
             strncpy(out->name, gd->name.c_str(), sizeof(out->name) - 1);
             out->name[sizeof(out->name) - 1] = '\0';
         }
-        out->forSale     = b->isForSale() ? 1 : 0;
-        out->shop        = b->isAShop()   ? 1 : 0;
+        out->forSale     = -1; // see fillDeedDetail: the engine calls are unsafe here
+        out->shop        = -1;
         out->isPublic    = b->isPublic()  ? 1 : 0;
         out->designation = (int)b->designation;
         out->interior    = b->myInterior      ? 1 : 0;
@@ -940,8 +946,42 @@ bool terrainHeightAt(float x, float z, float* outY) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
+// The town the engine's own build mode would file a placement under. Build mode
+// resolves it on its preview object (PreviewBuilding::figureOutWhichTown) BEFORE
+// the factory call and hands it over as createBuilding's `t` - the join's own
+// placement logged town=1, while our mint passed 0 and left the host's copy with
+// no town at all: no outpost, no map marker (session 2026-11-22 00:54, audit
+// base=-1/-1 on the host against 1/0 on the join). Run the same resolution on a
+// throw-away preview. Returns 0 on any fault.
+static TownBase* placementTownSeh(GameData* tmpl, const Ogre::Vector3* pos,
+                                  const Ogre::Quaternion* rot) {
+    const size_t sz = sizeof(PreviewBuilding) + 1024;
+    void* mem = _aligned_malloc(sz, 16);
+    if (!mem) return 0;
+    memset(mem, 0, sz);
+    TownBase* t = 0;
+    int stage = 0;
+    __try {
+        PreviewBuilding* pb = reinterpret_cast<PreviewBuilding*>(mem);
+        pb->_CONSTRUCTOR(tmpl, 0);              stage = 1;
+        const bool su = pb->setup();            stage = su ? 11 : 10;
+        pb->placePreview(*pos, *rot, 0);        stage = 2;
+        pb->figureOutWhichTown();               stage = 3;
+        t = reinterpret_cast<TownBase*>(pb->inTown);
+        pb->_DESTRUCTOR();                      stage = 4;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        t = 0;
+    }
+    char b[112];
+    _snprintf(b, sizeof(b) - 1, "[build] town probe stage=%d town=%d", stage, t ? 1 : 0);
+    b[sizeof(b) - 1] = 0; coop::logLine(b);
+    if (stage == 4) _aligned_free(mem); // a faulted preview is leaked, never freed half-built
+    return t;
+}
+
 int placeBuildingAt(GameWorld* gw, const char* sid, float x, float y, float z,
-                    float heading, bool completed, unsigned int outHand[5]) {
+                    float heading, bool completed, unsigned int outHand[5],
+                    bool playerOwned) {
     if (outHand) memset(outHand, 0, 5 * sizeof(unsigned int));
     if (!gw || !gw->theFactory || !g_createBldgFn || !sid || !sid[0]) return 0;
     GameData* tmpl = findItemTemplateImpl(gw, sid, (unsigned int)BUILDING);
@@ -972,8 +1012,23 @@ int placeBuildingAt(GameWorld* gw, const char* sid, float x, float y, float z,
         // engine NESTS a createBuilding per extra floor inside this call - those
         // nested ones re-enter the capture hook and would echo this mint back.
         ++g_buildCaptureSuppress;
+        // A peer's build-mode placement is a PLAYER building. Created with no
+        // owner it belonged to nobody, and the engine filed it under the nearest
+        // town as a house for sale (host log 2026-11-21 23:33: the hut the join
+        // placed read forSale=1 until the deed arrived) - on the host, which
+        // runs the NPCs, the Hive treated it as one of its own buildings.
+        // KENSHICOOP_TEST_MINT=1: scenarios place by script (fromUi=0), which would
+        // otherwise never reach the player-owned path.
+        const char* tm = getenv("KENSHICOOP_TEST_MINT");
+        if (tm && tm[0] == '1') playerOwned = true;
+        Faction* mintOwner = playerOwned ? playerFactionOf(gw) : 0;
+        TownBase* mintTown = 0;
+        if (playerOwned) {
+            Ogre::Vector3 absPos(x, y, z);
+            mintTown = placementTownSeh(tmpl, &absPos, &rot);
+        }
         Building* bld = g_createBldgFn(
-            gw->theFactory, tmpl, pos, /*town*/0, /*owner*/0, rot, /*cb*/0,
+            gw->theFactory, tmpl, pos, mintTown, mintOwner, rot, /*cb*/0,
             /*furnitureOf*/0, /*isDoorOf*/0, /*saveState*/0, /*isIndoorsOf*/0,
             /*invisible*/false, completed, /*isFoliage*/false,
             /*floor*/0, /*isOutsideFurniture*/false);
