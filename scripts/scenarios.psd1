@@ -1405,6 +1405,17 @@
             Tier = 'full'; WanVariant = $false
         }
 
+        # recruit_run_carry: recruit_run with the join's knocked-out leader on the
+        # leg J recruit's shoulder. Same gates; the scenario result also needs both
+        # clients to still show the carry when the run ends.
+        recruit_run_carry = @{
+            Save = 'sync'; Setup = ''; Tolerance = 6.0
+            PrimaryGate = 'recruit_run'
+            Gating   = @('recruit_run', 'recruit_run_host', 'clock_sync')
+            Advisory = @('smoothness', 'anim_truth', 'march')
+            Tier = 'full'; WanVariant = $false
+        }
+
         # faction_probe: faction-relation phase-0 diagnostic (protocol 24 -
         # factionSync forced OFF; the affectRelations detours stay on for
         # cause-attribution evidence). Both sides log a 1 Hz FACREL series

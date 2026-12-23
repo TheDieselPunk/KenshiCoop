@@ -2176,7 +2176,8 @@ void Replicator::applyTargets(GameWorld* gw) {
         // carriers early-continue in the carry block above). Field log 23:57:33-42:
         // the join's copy carrying the host's character entered glide via the
         // stall fallback mid-carry. A carrier stays on the walk drive; the
-        // physics restore above keeps it able to walk.
+        // physics restore above keeps it able to walk, and the bleed below closes
+        // the gap when it cannot keep pace.
         bool carrierNow = coop::taskIsCarry(out.task);
         if (!carrierNow) {
             engine::CarryRead gcr;
@@ -2478,6 +2479,11 @@ void Replicator::applyTargets(GameWorld* gw) {
                 // deficit into a velocity-gate teleport. A no-halt placement that
                 // keeps the body's own orientation (the walk owns the facing).
                 float bleed = driveBleed();
+                // A carrying copy covers ~15 u/s, toward the owner or away from it,
+                // whatever pace it is ordered (recruit_run_carry 20261223_080137:
+                // owner at 95 u/s, a 150 u snap every 1.5 s), and it cannot glide.
+                // After ArchKenshiCoop fix21.
+                if (glide_ && carrierNow && bleed < CARRIER_BLEED) bleed = CARRIER_BLEED;
                 float allow = vlen * BLEED_ALLOW_SEC + WALK_ARRIVE_DIST;
                 if (bleed > 0.0f && ddt > 0 && ddt <= 250 && gapNewest > allow) {
                     float step = bleed * vlen * (float)ddt / 1000.0f;

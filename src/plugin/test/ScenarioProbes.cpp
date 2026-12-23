@@ -1831,10 +1831,14 @@ public:
     // sustained RUN_MS run toward a far fixed point instead of short alternating
     // hops, and roles are sampled at 4 Hz for a time-paired follow gap.
     enum Mode { MODE_JOIN = 0, MODE_SEATED = 1, MODE_RUN = 2 };
-    explicit RecruitJoinScenario(Mode mode)
-        : TimedScenario(mode == MODE_SEATED ? "recruit_seated"
+    // carry (recruit_run_carry): the leg J recruit runs with the join's knocked-out
+    // leader on its shoulder, and both screens must still show the carry at the end.
+    explicit RecruitJoinScenario(Mode mode, bool carry = false)
+        : TimedScenario(carry ? "recruit_run_carry"
+                        : mode == MODE_SEATED ? "recruit_seated"
                         : mode == MODE_RUN  ? "recruit_run" : "recruit_join", /*evidenceMs=*/0),
           seated_(mode == MODE_SEATED), run_(mode == MODE_RUN),
+          carry_(carry), carryStep_(0), carryHoldMs_(0), carryOk_(false),
           legMs_(mode == MODE_RUN ? RUN_LEG_MS : LEG_MS),
           walkMs_(mode == MODE_RUN ? RUN_MS : WALK_MS),
           orderMs_(mode == MODE_RUN ? RUN_ORDER_MS : WALK_ORDER_MS),
@@ -1884,12 +1888,13 @@ public:
                 L.postLogged = true; logSquad(ctx, L, "post");
             }
         }
+        if (carry_) tickCarry(ctx, legs_[1]);
         if (t >= durationMs_) {
             // Each client: its own recruit landed, and it found the peer's.
             // The cross-machine ownership/drive verdict is Test-RecruitJoin's.
             const Leg& own  = legs_[ctx.isHost ? 0 : 1];
             const Leg& peer = legs_[ctx.isHost ? 1 : 0];
-            passed_ = (own.res == 1) && (peer.subj != 0);
+            passed_ = (own.res == 1) && (peer.subj != 0) && (!carry_ || carryOk_);
             return true;
         }
         return false;
@@ -1938,6 +1943,44 @@ private:
         if (idx < 0) idx = 0;
         *x = sq[idx].x; *z = sq[idx].z;
         return true;
+    }
+
+    void tickCarry(const ScenarioContext& ctx, const Leg& L) {
+        const unsigned long t = ctx.elapsedMs;
+        const char* what = 0; bool ok = false;
+        if (!ctx.isHost && L.subj && carryStep_ == 0 && t >= L.recruitAt + 1000) {
+            EntityState sq[MAX_SQUAD];
+            unsigned int n = engine::captureSquad(ctx.gw, false, sq, MAX_SQUAD);
+            int idx = tabLeaderIdx(sq, n, 1u);
+            if (idx >= 0) {
+                handFromEntity(sq[idx], carriedHand_);
+                ok = engine::orderDownSubject(ctx.gw, carriedHand_);
+            }
+            what = "down"; carryStep_ = 1; carryHoldMs_ = t;
+        } else if (!ctx.isHost && carryStep_ == 1 && t >= L.recruitAt + 2000) {
+            unsigned int rh[5];
+            engine::readObjectHand(reinterpret_cast<RootObject*>(L.subj), rh);
+            ok = engine::carrySubject(ctx.gw, rh, carriedHand_);
+            what = "pickup"; carryStep_ = 2;
+        } else if (carryStep_ != 3 && t >= L.recruitAt + WALK_DELAY_MS + walkMs_ - 1000) {
+            engine::CarryRead cr;
+            ok = carryOk_ = L.subj && engine::readCarry(L.subj, &cr) && cr.carrying;
+            what = "still-carrying"; carryStep_ = 3;
+        }
+        // The scaffold knockout lasts ~8 s: re-top it so nobody wakes mid-carry.
+        if (!ctx.isHost && carryStep_ != 0 && t - carryHoldMs_ >= 2000) {
+            carryHoldMs_ = t;
+            for (unsigned int i = 0; i < base_.size(); ++i) {
+                unsigned int h[5];
+                if (engine::readObjectHand(reinterpret_cast<RootObject*>(base_[i]), h) &&
+                    sameHand(h, carriedHand_)) engine::holdDown(base_[i]);
+            }
+        }
+        if (!what) return;
+        char b[128];
+        _snprintf(b, sizeof(b) - 1, "SCENARIO RJ carry who=%s %s ok=%d t=%lu",
+                  ctx.isHost ? "host" : "join", what, ok ? 1 : 0, t);
+        b[sizeof(b) - 1] = '\0'; coop::logLine(b);
     }
 
     // Leg H: an NPC this client AUTHORS (not driven, not bound to a peer key);
@@ -2135,6 +2178,11 @@ private:
 
     bool                    seated_;
     bool                    run_;
+    bool                    carry_;
+    int                     carryStep_;    // 0 none, 1 down, 2 picked up, 3 judged
+    unsigned long           carryHoldMs_;
+    bool                    carryOk_;
+    unsigned int            carriedHand_[5];
     unsigned long           legMs_, walkMs_, orderMs_, roleMs_, durationMs_;
     std::vector<Character*> base_;
     Leg                     legs_[2];
@@ -3354,6 +3402,7 @@ Scenario* makeProbeScenario(const std::string& name) {
     if (name == "recruit_join")  return new RecruitJoinScenario(RecruitJoinScenario::MODE_JOIN);
     if (name == "recruit_seated") return new RecruitJoinScenario(RecruitJoinScenario::MODE_SEATED);
     if (name == "recruit_run")   return new RecruitJoinScenario(RecruitJoinScenario::MODE_RUN);
+    if (name == "recruit_run_carry") return new RecruitJoinScenario(RecruitJoinScenario::MODE_RUN, true);
     if (name == "squad_probe")   return new SquadProbeScenario(true);
     if (name == "squad_sync")    return new SquadProbeScenario(false);
     if (name == "faction_probe") return new FactionProbeScenario(true);
