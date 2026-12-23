@@ -156,6 +156,24 @@ function Test-CombatKill {
     $sends = @(Select-String -Path $HostFile -Pattern $sendPat -ErrorAction SilentlyContinue)
     $send = $sends | Where-Object { $_.Matches[0].Groups[6].Value -ne '0' -or $_.Matches[0].Groups[7].Value -ne '0' } | Select-Object -First 1
     if ($null -eq $send) {
+        # The scripted takedown names an attacker only while someone is on B. The
+        # host credits whoever targeted B in the last 3 s (ATTR_WINDOW_MS); when A
+        # had turned to another fighter by then, 0,0 is the right answer (run
+        # 20261223_051458) and there was no attribution to replicate.
+        $koPat = '\[(\d\d):(\d\d):(\d\d)\.(\d\d\d)\].*SCENARIO KO enforced loser=B\(' + $bi + ',' + $bs + '\)'
+        $ko = Select-String -Path $HostFile -Pattern $koPat -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -ne $ko -and $sends.Count -gt 0) {
+            $koT = Convert-StampToMs -Groups $ko.Matches[0].Groups -OffsetMs 0
+            $aimPat = '\[(\d\d):(\d\d):(\d\d)\.(\d\d\d)\].*COMBAT A hand=' + $ai + ',' + $as + ' .*target=(\d+,\d+)'
+            $aims = @(Select-String -Path $HostFile -Pattern $aimPat -ErrorAction SilentlyContinue | Where-Object {
+                $t = Convert-StampToMs -Groups $_.Matches[0].Groups -OffsetMs 0
+                $t -ge ($koT - 3000) -and $t -le $koT })
+            $onB = @($aims | Where-Object { $_.Matches[0].Groups[5].Value -eq "$bi,$bs" }).Count
+            if ($aims.Count -ge 2 -and $onB -eq 0) {
+                Write-Host "  COMBAT-KILL SKIP - A was fighting someone else when B was taken down; no attacker to credit"
+                return (Add-GateResult -Name "combat_kill" -Status SKIP -Detail "A was not on B at the takedown")
+            }
+        }
         $why = if ($sends.Count -gt 0) { "$($sends.Count) KO/death event(s) for B carried actor=0,0" }
                else { "no KO/death event for B at all" }
         Write-Host "  COMBAT-KILL FAIL - host sent no ATTRIBUTED combat KO/death for B=$bi,$bs ($why)"
@@ -181,7 +199,18 @@ function Test-CombatKill {
         foreach ($hand in $J.Keys) { if ($hand -match ('^' + [regex]::Escape($id) + ',')) { $samples += $J[$hand] } }
     }
     if ($samples.Count -lt 1) { Write-Host "  COMBAT-KILL FAIL - join logged no body series for victim B=$bi,$bs (tried $($ids -join ' '))"; return (Add-GateResult -Name "combat_kill" -Status FAIL -Detail "no victim series on join") }
-    $post = @($samples | Where-Object { $_.t -ge ($T + $GraceMs) })
+    # A knocked-out loser can wake up again (runs 20261223_001330 / _001522: 8 s and
+    # 14 s after the KO). From the host's wake-up event on, standing is correct.
+    $wakePat = '\[(\d\d):(\d\d):(\d\d)\.(\d\d\d)\].*\[event\] RECV id=\d+ ev=3 .*hand=\d+,\d+,\d+,' + $bi + ',' + $bs + ' '
+    $joinOff = Get-LogClockOffsetMs -File $JoinFile
+    $wake = @(Select-String -Path $JoinFile -Pattern $wakePat -ErrorAction SilentlyContinue |
+        ForEach-Object { Convert-StampToMs -Groups $_.Matches[0].Groups -OffsetMs $joinOff } |
+        Where-Object { $_ -gt $T }) | Select-Object -First 1
+    $post = @($samples | Where-Object { $_.t -ge ($T + $GraceMs) -and ($null -eq $wake -or $_.t -lt $wake) })
+    if ($post.Count -lt 1 -and $null -ne $wake) {
+        Write-Host "  COMBAT-KILL SKIP - the loser woke up $($wake - $T)ms after the knockout; too short to judge"
+        return (Add-GateResult -Name "combat_kill" -Status SKIP -Detail "loser woke up too soon")
+    }
     if ($post.Count -lt 1) { Write-Host "  COMBAT-KILL FAIL - no join samples after the event"; return (Add-GateResult -Name "combat_kill" -Status FAIL -Detail "no post-event samples") }
     $down = @($post | Where-Object { ($_.bs -band 7) -ne 0 }).Count
     $ratio = [Math]::Round($down / $post.Count, 3)

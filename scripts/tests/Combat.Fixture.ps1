@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Zero-game fixture for two combat oracles.
+  Zero-game fixture for three combat oracles.
   combat_order: a duelist the join re-keys into a fresh platoon when the fight
   starts is still judged, so a copy that fights under its new local hand PASSES
   and one that does not FAILS. A host NPC already brawling before the order is
@@ -9,6 +9,9 @@
   combat_snap_rate: a battler the host places during the settle window PASSES;
   a copy that keeps snapping inside the window FAILS, also when its snap counter
   restarted mid-window.
+  combat_kill: a loser who stays down until the host's wake-up event PASSES, one
+  who stands before it FAILS; a takedown with no attacker SKIPS only when A was
+  fighting someone else.
 
 .DESCRIPTION
   combat_order paired host MEMBER and join RECV series by the full hand, which
@@ -91,6 +94,30 @@ function New-SnapLog {
     }
     $l.Add(("[{0}] [JOIN] INFO: [combat] stats snap=0 slide=0" -f (Stamp 40000)))
     $l | Set-Content -Path $Path -Encoding UTF8
+}
+
+# ---- combat_kill logs -----------------------------------------------------------
+# A=1,11 fights B=3,33; the host forces B down at 20 s and B wakes at 30 s. The join
+# logs B every 500 ms until 40 s, down from 20 s until $JoinUpAt.
+function New-KillPair {
+    param([string]$HostPath, [string]$JoinPath, [int]$JoinUpAt = 30000,
+          [string]$Target = "3,33", [string]$Actor = "1,11")
+    $h = New-Object System.Collections.Generic.List[string]
+    $j = New-Object System.Collections.Generic.List[string]
+    $h.Add(("[{0}] [HOST] INFO: SCENARIO duel subjects pinned A=1,11 B=3,33" -f (Stamp 0)))
+    foreach ($ms in 16000, 18000, 20000) {
+        $h.Add(("[{0}] [HOST] INFO: COMBAT A hand=1,11 inCombat=1 ranged=0 underMelee=1 fleeing=0 hasTarget=1 target={1}" -f (Stamp $ms), $Target))
+    }
+    $h.Add(("[{0}] [HOST] INFO: SCENARIO KO enforced loser=B(3,33)" -f (Stamp 20000)))
+    $h.Add(("[{0}] [HOST] INFO: [event] SEND id=5 ev=1 hand=1,10,100,3,33 actor={1} bs 0->1" -f (Stamp 20010), $Actor))
+    $j.Add(("[{0}] [JOIN] INFO: [event] RECV id=5 ev=1 owner=0 hand=1,10,100,3,33 actor={1}" -f (Stamp 20050), $Actor))
+    $j.Add(("[{0}] [JOIN] INFO: [event] RECV id=8 ev=3 owner=0 hand=1,10,100,3,33 actor=0,0" -f (Stamp 30050)))
+    for ($ms = 0; $ms -le 40000; $ms += 500) {
+        $bs = if ($ms -ge 20500 -and $ms -lt $JoinUpAt) { 1 } else { 0 }
+        $j.Add(("[{0}] [JOIN] INFO: SCENARIO RECV hand=3,33,1,10,100 pos=10.00,0.00,10.00 task=65535 pelvis=5.00 crouch=0 idle=0 bs={1}" -f (Stamp $ms), $bs))
+    }
+    $h | Set-Content -Path $HostPath -Encoding UTF8
+    $j | Set-Content -Path $JoinPath -Encoding UTF8
 }
 
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("kc_combat_" + [Guid]::NewGuid().ToString("N"))
@@ -178,6 +205,22 @@ try {
     Check "re-acquired copy still FAILs" ($st5 -eq 'FAIL')
     $g5 = Get-Gate 'combat_snap_rate'
     Check "all 7 snaps counted" ($null -ne $g5 -and $g5.metrics.maxPersistPerHand -eq 7)
+
+    # ---- 9. combat_kill: when the loser wakes, and who gets the credit. ----
+    Write-Host "== combat_kill: wake-up and missing attacker =="
+    foreach ($c in @(
+        @{ n = "a loser who gets up at the wake-up PASSes"; want = 'PASS'; a = @{} },
+        @{ n = "a loser who stands 6 s before the wake-up FAILs"; want = 'FAIL'; a = @{ JoinUpAt = 24000 } },
+        @{ n = "no attacker while A fights someone else SKIPs"; want = 'SKIP'; a = @{ Target = "4,44"; Actor = "0,0" } },
+        @{ n = "no attacker while A is on B FAILs"; want = 'FAIL'; a = @{ Actor = "0,0" } })) {
+        $hk = Join-Path $tmp "host_kill.log"; $jk = Join-Path $tmp "join_kill.log"
+        $ka = $c.a
+        New-KillPair -HostPath $hk -JoinPath $jk @ka
+        Reset-GateResults
+        $null = Test-CombatKill -HostFile $hk -JoinFile $jk
+        $gk = Get-Gate 'combat_kill'
+        Check $c.n ($null -ne $gk -and $gk.status -eq $c.want)
+    }
 }
 finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

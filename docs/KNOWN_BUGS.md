@@ -78,12 +78,6 @@ reproduces on a build without the change under test. Scenario names refer to
   5 of 6 on the build after it: p90 gap 78-131 u against a limit near 73, with
   up to 14 hard snaps (`main` runs from 20261223_0505 on). Leg H, where the host
   recruits, passed overnight. Not investigated.
-- **`combat_kill` expects the loser to stay down** (test bug). The enforced
-  knockout can wear off inside the judged window: in runs 20261223_001330 and
-  _001522 the host sent the wake-up (`ev=3`) 8 s and 14 s after the knockout and
-  the join followed it, yet the gate failed at down-after 0.22 and 0.51. It
-  should stop judging at the wake-up. Run 20261223_051458 failed differently:
-  the host sent the knockout with `actor=0,0`, so nobody was credited.
 - **`leader_move` on the bad-connection profile** (`-Wan bad`) is close to its
   limit: zeroFrac 0.27-0.69 against 0.55, over in 3 of 13 runs. The 4 runs on
   `main` all passed (0.27-0.49), as did the 4 run in turn with them on the
@@ -91,6 +85,13 @@ reproduces on a build without the change under test. Scenario names refer to
 
 ## Fixed after 0.59.0 (not released)
 
+- **`combat_kill` failed on correct behaviour** (test bugs). It expected the
+  loser to stay down after the host itself had woken it (runs 20261223_001330
+  and _001522, wake-up 8 s and 14 s after the knockout), and it demanded an
+  attacker when the duelist had turned to someone else before the forced
+  knockout (run 20261223_051458). It now judges up to the wake-up and SKIPs the
+  second case. `Combat.Fixture.ps1` checks that a loser who stands up early, and
+  a knockout that lost its real attacker, still fail.
 - **Security: a connected peer could read files outside the save folder**
   (private report, Oct 2026; affects every release up to 0.59.0). The host
   took save names from join packets (`SAVE_REQ`, `LOAD_REQ`, `LOAD_NACK`) and
