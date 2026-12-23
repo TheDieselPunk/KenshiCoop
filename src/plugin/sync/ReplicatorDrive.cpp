@@ -2134,17 +2134,22 @@ void Replicator::applyTargets(GameWorld* gw) {
         // (move_legs mg1: 3 join-side squad snaps at slew 1.76-2.00).
         if (isSquad && (timeSlew_ > 1.0f + GLIDE_SLEW_BAND || timeSlew_ < 1.0f - GLIDE_SLEW_BAND))
             d.glideUntilMs = now + GLIDE_HOLD_MS;
-        // Symptom fallback: the owner runs, the gap is open, and our copy has not
-        // moved for GLIDE_STALL_MS although the walk drive keeps ordering it. Seen
+        // Symptom fallback: the owner runs, the gap is open, and our copy has made
+        // no way toward the point it is ordered to for GLIDE_STALL_MS. Seen
         // after a shoulder carry + drop (the field report's frozen copy ending in
-        // 150 u snaps), after a KO, and right after a glide episode; the cause is
+        // 150 u snaps), after a KO, and right after a glide episode. A joiner's recruit
+        // on the host does not stand still: it backs away at ~15 u/s (recruit_run
+        // 20261223_052835), so only movement toward that point counts. The cause is
         // not known yet. Placement does not depend on the copy accepting move
         // orders, so hand it to the glide until the owner stops. Reads only our
         // own position and the stream - never the mirrored locomotion fields.
         if (isSquad && !d.glideActive && haveActual && vlen > GLIDE_MIN_SPEED &&
             gapNewest > GLIDE_STALL_GAP) {
             float sdx = ax - d.glideStallX, sdz = az - d.glideStallZ;
-            if (d.glideStallSinceMs == 0 || sdx * sdx + sdz * sdz > GLIDE_STALL_MOVE * GLIDE_STALL_MOVE) {
+            float aimx = newest.x + vx * LEAD_SECONDS - d.glideStallX;
+            float aimz = newest.z + vz * LEAD_SECONDS - d.glideStallZ;
+            float aim = std::sqrt(aimx * aimx + aimz * aimz);
+            if (d.glideStallSinceMs == 0 || sdx * aimx + sdz * aimz > GLIDE_STALL_MOVE * aim) {
                 d.glideStallX = ax; d.glideStallZ = az; d.glideStallSinceMs = now;
             } else if ((now - d.glideStallSinceMs) >= GLIDE_STALL_MS) {
                 d.glideUntilMs = now + GLIDE_HOLD_MS;

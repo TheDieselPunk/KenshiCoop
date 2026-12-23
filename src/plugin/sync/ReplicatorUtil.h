@@ -234,8 +234,8 @@ const float         GLIDE_MIN_SPEED   = 30.0f;
 const unsigned long GLIDE_SUSTAIN_MS  = 300;
 const unsigned long GLIDE_HOLD_MS     = 600;
 const float         GLIDE_SLEW_BAND   = 0.10f; // own sim this far off 1x -> glide squad copies
-// Frozen-copy fallback: owner running, gap above GLIDE_STALL_GAP, our copy has
-// stayed within GLIDE_STALL_MOVE of one spot for GLIDE_STALL_MS -> glide.
+// Stuck-copy fallback: owner running, gap above GLIDE_STALL_GAP, our copy has
+// come less than GLIDE_STALL_MOVE closer to its target in GLIDE_STALL_MS -> glide.
 const float         GLIDE_STALL_GAP   = 20.0f;
 const float         GLIDE_STALL_MOVE  = 1.0f;
 const unsigned long GLIDE_STALL_MS    = 400;

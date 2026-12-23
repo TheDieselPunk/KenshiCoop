@@ -77,7 +77,10 @@ reproduces on a build without the change under test. Scenario names refer to
   bug, leg J, the join recruits). It fails 4 of 4 runs on `main` (5c3d9ad) and
   5 of 6 on the build after it: p90 gap 78-131 u against a limit near 73, with
   up to 14 hard snaps (`main` runs from 20261223_0505 on). Leg H, where the host
-  recruits, passed overnight. Not investigated.
+  recruits, passed overnight. The host's copy ignores its walk orders and backs
+  away at about 15 u/s until it is snapped; why is not known. The stuck-copy
+  fallback missed it because the body was moving. It now counts only movement
+  toward the target. Not yet run in the game.
 - **`leader_move` on the bad-connection profile** (`-Wan bad`) is close to its
   limit: zeroFrac 0.27-0.69 against 0.55, over in 3 of 13 runs. The 4 runs on
   `main` all passed (0.27-0.49), as did the 4 run in turn with them on the

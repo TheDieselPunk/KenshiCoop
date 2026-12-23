@@ -1073,7 +1073,7 @@ private:
         unsigned long glideUntilMs;   // squad glide regime held until (0 = never)
         unsigned long glideFastSinceMs; // source outrunning its gait since (0 = not)
         float         glideStallX, glideStallZ; // copy position anchor for the stall test
-        unsigned long glideStallSinceMs;        // copy has not left the anchor since (0 = off)
+        unsigned long glideStallSinceMs;        // no progress from the anchor since (0 = off)
         bool          glideActive;    // in the glide regime (edge log + walk re-issue)
         unsigned long glideFrames;    // frames of the current glide episode
         // Devtools drive record (written by applyTargets every driven tick):
