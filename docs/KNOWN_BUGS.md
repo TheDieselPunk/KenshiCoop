@@ -54,6 +54,9 @@ reproduces on a build without the change under test. Scenario names refer to
   20261024_003619 to _003624_s3), so the earlier "flaky" entry is a steady
   rate. The combat_order fix below measures the same (1 of 3, mean maxPersist
   5.3 against 5.2).
+  Giving NPC copies a fresh set of attack orders per target, as squad copies
+  have, did not help: 38.8 snaps a run and 3 of 5 failed, against 38.0 and 1 of 5
+  without it (2026-12-23, alternating runs).
 - **`assault_mint` parity** (advisory; the gate, `proxy_drift`, passes): the
   host streams a combat target for a body its own `readCombat` reports at
   peace. Run 20261023_194659_s3: 23 of 56 pairs fight on the join only.
