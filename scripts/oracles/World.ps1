@@ -1216,6 +1216,19 @@ function Test-FactionSync {
         else { $why += "$tag sentinel did not converge (peer sid '$sid' ended us=$($end.us) them=$($end.them), want $tgt)" }
     }
 
+    # Membership state (protocol 67): what each side set must be what the peer ends on.
+    $members = 0
+    $memRx = "SCENARIO {0} who=\w+ sid='([^']*)' (ally=\d+/\d+ rank=-?\d+ var=-?\d+)"
+    foreach ($leg in @(@($HostFile, $JoinFile, 'host->join'), @($JoinFile, $HostFile, 'join->host'))) {
+        $set = Select-String -Path $leg[0] -Pattern ($memRx -f 'FACSTATE') -ErrorAction SilentlyContinue | Select-Object -Last 1
+        if ($null -eq $set) { $why += "$($leg[2]) membership state never written"; continue }
+        $sid = $set.Matches[0].Groups[1].Value; $want = $set.Matches[0].Groups[2].Value
+        $got = Select-String -Path $leg[1] -Pattern ($memRx -f 'FACMEM') -ErrorAction SilentlyContinue |
+               Where-Object { $_.Matches[0].Groups[1].Value -eq $sid } | Select-Object -Last 1
+        $end = if ($got) { $got.Matches[0].Groups[2].Value } else { 'nothing' }
+        if ($end -eq $want) { $members++ } else { $why += "$($leg[2]) membership of '$sid' ended $end, want $want" }
+    }
+
     # No drift on any co-visible row at the end of the run.
     $diverged = @()
     foreach ($sid in $hRel.Keys) {
@@ -1230,9 +1243,9 @@ function Test-FactionSync {
 
     $v = if ($why.Count -eq 0) { "PASS" } else { "FAIL" }
     $detail = $why -join "; "
-    Write-Host "  FACTION-SYNC $v - crossed=$crossed/2 $detail"
+    Write-Host "  FACTION-SYNC $v - crossed=$crossed/2 membership=$members/2 $detail"
     return (Add-GateResult -Name "faction_sync" -Status $v `
-                -Metrics @{ crossed = $crossed; diverged = $diverged.Count } -Detail $detail)
+                -Metrics @{ crossed = $crossed; membership = $members; diverged = $diverged.Count } -Detail $detail)
 }
 
 # Shared GTIME parser: ordered series of @{hours; hourLen; fsm; paused; ok; t}.

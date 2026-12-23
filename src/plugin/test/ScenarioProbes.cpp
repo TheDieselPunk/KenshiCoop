@@ -2454,14 +2454,16 @@ private:
 // Script: 1 Hz FACREL series (every faction row with a nonzero relation or a
 // derived flag, capped, PLUS the sentinel rows) on both sides; host t=10s
 // writes sentinel -75 on the first sorted faction, join t=22s writes +65 on
-// the second (both rows). The probe gates only that the script ran; the sync
+// the second (both rows). 4 s later each side sets that faction's membership
+// state (alliance, rank, a dialogue variable) and leaves the number alone, so
+// the state has to cross on its own. The probe gates only that the script ran; the sync
 // variant requires both writes ok - Test-FactionSync gates the convergence.
 class FactionProbeScenario : public TimedScenario {
 public:
     explicit FactionProbeScenario(bool probe)
         : TimedScenario(probe ? "faction_probe" : "faction_sync", /*evidenceMs=*/1000),
           probe_(probe),
-          wrote_(false), writeOk_(false), relLogged_(0) {
+          wrote_(false), writeOk_(false), stateWrote_(false), relLogged_(0) {
         sentinelSid_[0] = '\0';
     }
 
@@ -2480,6 +2482,10 @@ public:
         if (!wrote_ && ctx.elapsedMs >= writeAt) {
             wrote_ = true;
             doSentinel(ctx);
+        }
+        if (wrote_ && !stateWrote_ && ctx.elapsedMs >= writeAt + 4000) {
+            stateWrote_ = true;
+            doState(ctx);
         }
         if (ctx.elapsedMs >= DURATION_MS) {
             passed_ = wrote_ && (relLogged_ > 0);
@@ -2503,6 +2509,7 @@ private:
         unsigned int logged = 0;
         for (unsigned int i = 0; i < n; ++i) {
             const engine::FactionRead& r = rows[i];
+            logState("FACMEM", ctx, r);
             bool sentinel = sentinelSid_[0] != '\0' && strcmp(r.sid, sentinelSid_) == 0;
             bool interesting = sentinel ||
                 r.usToThem <= -0.5f || r.usToThem >= 0.5f ||
@@ -2537,6 +2544,32 @@ private:
         return true;
     }
 
+    // The membership state of a row, only once it holds the test variable.
+    void logState(const char* tag, const ScenarioContext& ctx, const engine::FactionRead& r) {
+        for (unsigned int v = 0; v < r.nVars; ++v) {
+            if (strcmp(r.vars[v].name, "KC_TEST") != 0) continue;
+            char b[208];
+            _snprintf(b, sizeof(b) - 1,
+                      "SCENARIO %s who=%s sid='%s' ally=%u/%u rank=%d var=%d t=%lu",
+                      tag, ctx.isHost ? "host" : "join", r.sid, (unsigned)r.allyUs,
+                      (unsigned)r.allyThem, r.rank, r.vars[v].value, ctx.elapsedMs);
+            b[sizeof(b) - 1] = '\0'; coop::logLine(b);
+        }
+    }
+
+    void doState(const ScenarioContext& ctx) {
+        engine::FactionRead st;
+        memset(&st, 0, sizeof(st));
+        strncpy(st.sid, sentinelSid_, sizeof(st.sid) - 1);
+        st.stateOk = true; st.allyUs = st.allyThem = 1;
+        st.rank = ctx.isHost ? 3 : 2;
+        st.nVars = 1; st.vars[0].side = 1;
+        strcpy(st.vars[0].name, "KC_TEST");
+        st.vars[0].value = ctx.isHost ? 7 : 9;
+        if (engine::writeFactionStateBySid(ctx.gw, sentinelSid_, st))
+            logState("FACSTATE", ctx, st);
+    }
+
     void doSentinel(const ScenarioContext& ctx) {
         float target = ctx.isHost ? (float)SENTINEL_HOST : (float)SENTINEL_JOIN;
         float before = -999.0f, after = -999.0f;
@@ -2565,6 +2598,7 @@ private:
     bool          probe_;
     bool          wrote_;
     bool          writeOk_;
+    bool          stateWrote_;
     unsigned int  relLogged_;
     char          sentinelSid_[48];
 };

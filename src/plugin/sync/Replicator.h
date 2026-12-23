@@ -2479,7 +2479,8 @@ private:
     struct FacRow {
         float known; float lastSendVal; unsigned long lastSendMs;
         sync::SenderSeq seqSeen; bool seeded;
-        FacRow() : known(0), lastSendVal(0), lastSendMs(0), seeded(false) {}
+        u32 stateHash; // protocol 67: fingerprint of the membership state last seen/sent
+        FacRow() : known(0), lastSendVal(0), lastSendMs(0), seeded(false), stateHash(0) {}
     };
     std::map<std::string, FacRow> facRows_;
     u32           facSeqOut_;

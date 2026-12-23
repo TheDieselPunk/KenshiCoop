@@ -25,7 +25,7 @@ typedef double         f64;
 // this header stays a definition file. When you bump PROTOCOL_VERSION, add the
 // matching entry at the bottom of that doc. The version is checked at handshake
 // and a mismatch is rejected (no back-compat).
-const u16 PROTOCOL_VERSION = 66;
+const u16 PROTOCOL_VERSION = 67; // 67: FactionPacket membership state (alliance, rank, variables)
 
 // Session size: the host (player id 0) plus up to MAX_PLAYERS-1 joins (ids
 // 1..MAX_PLAYERS-1). Star topology: joins talk only to the host, which relays
@@ -1205,12 +1205,28 @@ struct MoneyDeltaPacket {
 // receiver updates its baseline BEFORE writing, so an applied row is never
 // re-detected as a local change (echo-free). seq is per-sender monotonic so
 // a stale row never overwrites a newer one on either side.
+const unsigned int FAC_VARS_MAX = 6;
 struct FactionPacket {
     u8  type;      // = PKT_FACTION
     u32 ownerId;   // network player id of the sender
     u32 seq;       // per-sender monotonic (stale-row guard)
     char sid[48];  // faction GameData stringID ("" never sent)
     f32 relation;  // the row value (engine range approx. -100..100)
+    // Protocol 67: what a dialogue checks besides the number. Joining a faction
+    // (pay the fee, "you are one of us now") sets an alliance flag, a rank or a
+    // faction variable; with only the number crossing, the other player saw 100
+    // and was still asked to pay (2026-11-19 session, Shinobi Thieves).
+    u8  hasState;   // 1 = the fields below are filled
+    u8  allyUs;     // player row toward the faction: RelationData::alliance
+    u8  allyThem;   // the faction row toward the player
+    i32 rank;       // the faction FactionRelations::playerRank. The player faction's own
+                    // playerRank is one value for all rows, so a stale row would undo it.
+    u8  nVars;      // entries used in vars
+    struct Var {
+        u8   side;      // 0 = player row toward the faction, 1 = the faction row
+        char name[31];  // RelationData::stateVariables key
+        i32  value;
+    } vars[FAC_VARS_MAX];
 };
 
 // ---- Protocol 25: host-authoritative game clock -------------------------------

@@ -86,6 +86,12 @@ reproduces on a build without the change under test. Scenario names refer to
 
 ## Fixed after 0.59.0 (not released)
 
+- **Joining a faction only counted for the player who joined** (mod bug). Only the
+  relation number crossed, so the other player was still asked to pay. The
+  alliance, the rank with that faction and up to 6 dialogue variables now cross
+  too (protocol 67). `faction_sync` sets all three and passes, also with
+  `KENSHICOOP_CELL_AUTH=1` and `-Wan bad` (20261223_084812 on). Joining one
+  through a real conversation is not tested.
 - **A running character that CARRIES a body fell behind on the other screen**
   (mod bug). The copy covers about 15 u/s, toward its owner or away from it, and
   cannot be placed frame by frame like other stuck copies without tearing the

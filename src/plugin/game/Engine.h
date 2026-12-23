@@ -1879,7 +1879,17 @@ struct FactionRead {
     int   enemy;      // player's table: isEnemy(them)
     int   enemyRecip; // their table: isEnemy(player)
     int   ally;       // player's table: isAlly(them)
+    // Protocol 67: the membership state behind a dialogue check.
+    bool          stateOk;    // the fields below were read
+    unsigned char allyUs;     // player row: RelationData::alliance
+    unsigned char allyThem;   // their row toward the player
+    int           rank;       // their FactionRelations::playerRank
+    unsigned int  nVars;
+    struct Var { unsigned char side; char name[31]; int value; } vars[6];
 };
+// SEH-guarded (protocol 67): write the membership state of one faction row pair
+// (alliance flags, the player's rank with it, and the listed state variables). Never removes a variable.
+bool writeFactionStateBySid(GameWorld* gw, const char* sid, const FactionRead& st);
 // SEH-guarded enumeration of every REAL world faction with a readable sid.
 unsigned int listPlayerRelations(GameWorld* gw, FactionRead* out, unsigned int maxOut);
 // SEH-guarded single-row read: both table directions for one faction sid.

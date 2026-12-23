@@ -769,6 +769,22 @@ void Replicator::applyMoneyPool(const SyncContext& ctx) {
     b[sizeof(b) - 1] = '\0'; coop::logLine(b);
 }
 
+// Protocol 67: fingerprint of a faction row's membership state (alliance flags,
+// rank, state variables). 0 is "unread".
+static u32 facStateHash(const engine::FactionRead& r) {
+    if (!r.stateOk) return 0;
+    u32 h = 2166136261u;
+    #define FAC_MIX(v) { h ^= (u32)(v); h *= 16777619u; }
+    FAC_MIX(r.allyUs); FAC_MIX(r.allyThem); FAC_MIX(r.rank);
+    for (unsigned int i = 0; i < r.nVars && i < 6; ++i) {
+        FAC_MIX(r.vars[i].side);
+        for (const char* p = r.vars[i].name; *p; ++p) FAC_MIX((unsigned char)*p);
+        FAC_MIX(r.vars[i].value);
+    }
+    #undef FAC_MIX
+    return h ? h : 1u;
+}
+
 void Replicator::publishFactions(const SyncContext& ctx) {
     GameWorld* gw = ctx.gw; NetLink& net = *ctx.net; u32 ownerId = ctx.localId;
     if (!factionSync_) return;
@@ -791,6 +807,7 @@ void Replicator::publishFactions(const SyncContext& ctx) {
     const unsigned int MAX_FACTIONS = 96;
     static engine::FactionRead rows[MAX_FACTIONS]; // main-thread only
     unsigned int n = engine::listPlayerRelations(gw, rows, MAX_FACTIONS);
+    unsigned int seedRows = 0, seedOk = 0, seedAlly = 0, seedVars = 0;
     for (unsigned int i = 0; i < n; ++i) {
         const engine::FactionRead& r = rows[i];
         float cur = r.usToThem; // probe: the two table directions stay mirrored
@@ -799,9 +816,14 @@ void Replicator::publishFactions(const SyncContext& ctx) {
             // Both clients load the same save, so the baseline is shared: seed
             // silently and stream only genuine mid-session movement.
             fr.seeded = true; fr.known = cur;
+            fr.stateHash = facStateHash(r);
+            ++seedRows;
+            if (r.stateOk) { ++seedOk; seedVars += r.nVars; if (r.allyUs || r.allyThem) ++seedAlly; }
             continue;
         }
-        bool changed = (cur - fr.known >= EPS) || (fr.known - cur >= EPS);
+        const u32 sh = facStateHash(r);
+        const bool stateChanged = sh != 0 && sh != fr.stateHash;
+        bool changed = (cur - fr.known >= EPS) || (fr.known - cur >= EPS) || stateChanged;
         // Seeded silently above, so a never-sent row holds (resendUnsent=false);
         // only a real move or a post-send safety resend crosses.
         if (!sync::gateShouldSend(changed, now, fr.lastSendMs, /*minSendMs*/ 0,
@@ -816,6 +838,26 @@ void Replicator::publishFactions(const SyncContext& ctx) {
         strncpy(pkt.sid, r.sid, sizeof(pkt.sid) - 1);
         pkt.sid[sizeof(pkt.sid) - 1] = '\0';
         pkt.relation = cur;
+        if (r.stateOk) {
+            fr.stateHash = sh;
+            pkt.hasState = 1;
+            pkt.allyUs = r.allyUs; pkt.allyThem = r.allyThem;
+            pkt.rank = r.rank;
+            pkt.nVars = (u8)((r.nVars > FAC_VARS_MAX) ? FAC_VARS_MAX : r.nVars);
+            for (unsigned int v = 0; v < pkt.nVars; ++v) {
+                pkt.vars[v].side = r.vars[v].side;
+                strncpy(pkt.vars[v].name, r.vars[v].name, sizeof(pkt.vars[v].name) - 1);
+                pkt.vars[v].value = r.vars[v].value;
+            }
+            if (stateChanged) {
+                char sb[176];
+                _snprintf(sb, sizeof(sb) - 1,
+                          "[fac] STATE SEND sid='%s' ally=%u/%u rank=%d vars=%u",
+                          pkt.sid, (unsigned)pkt.allyUs, (unsigned)pkt.allyThem,
+                          pkt.rank, (unsigned)pkt.nVars);
+                sb[sizeof(sb) - 1] = 0; coop::logLine(sb);
+            }
+        }
         net.queueFaction(pkt);
         if (changed) { // resends stay silent; the change is the signal
             char b[144];
@@ -823,6 +865,13 @@ void Replicator::publishFactions(const SyncContext& ctx) {
                       pkt.sid, cur, pkt.seq);
             b[sizeof(b) - 1] = '\0'; coop::logLine(b);
         }
+    }
+    if (seedRows > 0) {
+        // Evidence that the membership state is readable on this game build.
+        char sb[160];
+        _snprintf(sb, sizeof(sb) - 1, "[fac] STATE seed rows=%u readable=%u allied=%u vars=%u",
+                  seedRows, seedOk, seedAlly, seedVars);
+        sb[sizeof(sb) - 1] = '\0'; coop::logLine(sb);
     }
 }
 
@@ -844,6 +893,33 @@ void Replicator::applyFactions(const SyncContext& ctx) {
         // write causes must not be re-detected as ours next sample.
         fr.known = p.relation;
         fr.seeded = true;
+        // Protocol 67: the membership state rides the same row. Applied before the
+        // relation's own convergence test - the number can already match while the
+        // flags do not (which is exactly how this went unnoticed).
+        if (p.hasState) {
+            engine::FactionRead st; memset(&st, 0, sizeof(st));
+            st.stateOk = true;
+            st.allyUs = p.allyUs; st.allyThem = p.allyThem;
+            st.rank = p.rank;
+            st.nVars = (p.nVars > FAC_VARS_MAX) ? FAC_VARS_MAX : p.nVars;
+            for (unsigned int v = 0; v < st.nVars; ++v) {
+                st.vars[v].side = p.vars[v].side ? 1 : 0;
+                memcpy(st.vars[v].name, p.vars[v].name, sizeof(st.vars[v].name));
+                st.vars[v].name[sizeof(st.vars[v].name) - 1] = 0;
+                st.vars[v].value = p.vars[v].value;
+            }
+            const u32 want = facStateHash(st);
+            if (want != fr.stateHash) {
+                bool sok = engine::writeFactionStateBySid(gw, p.sid, st);
+                fr.stateHash = want; // echo guard: our own write is not a local change
+                char sb[176];
+                _snprintf(sb, sizeof(sb) - 1,
+                          "[fac] STATE RECV sid='%s' ally=%u/%u rank=%d vars=%u ok=%d",
+                          p.sid, (unsigned)st.allyUs, (unsigned)st.allyThem,
+                          st.rank, st.nVars, sok ? 1 : 0);
+                sb[sizeof(sb) - 1] = 0; coop::logLine(sb);
+            }
+        }
         if (us > -900.0f && (us - p.relation < EPS) && (p.relation - us < EPS))
             continue; // already converged (resend or echo)
         bool ok = engine::writeRelationBySid(gw, p.sid, p.relation,
