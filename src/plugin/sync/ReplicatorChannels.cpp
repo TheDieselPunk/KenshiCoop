@@ -1468,6 +1468,18 @@ void Replicator::publishDeeds(const SyncContext& ctx) {
         pkt.ownerId = ownerId;
         pkt.seq     = deedSeqOut_++;
         for (unsigned int h = 0; h < 5; ++h) pkt.hand[h] = r.hand[h];
+        {
+            // A building placed during the session has a different hand on every
+            // client; it crosses in the PLACER's key space, like build poses do.
+            // Session 2026-11-20 23:02: the join's deeds for the hut and the
+            // research bench it placed named hands the host never had, so the
+            // host's copies stayed unowned - no dismantle, no outpost.
+            Key wk;
+            if (buildKeyForLocalHand(k, wk)) {
+                pkt.hand[0] = wk.t; pkt.hand[1] = wk.c; pkt.hand[2] = wk.cs;
+                pkt.hand[3] = wk.i; pkt.hand[4] = wk.s;
+            }
+        }
         pkt.owned   = 1;
         strncpy(pkt.ownerSid, r.ownerSid, sizeof(pkt.ownerSid) - 1);
         net.queueDeed(pkt);
@@ -1505,6 +1517,13 @@ void Replicator::publishDeeds(const SyncContext& ctx) {
         pkt.ownerId = ownerId;
         pkt.seq     = deedSeqOut_++;
         for (unsigned int h = 0; h < 5; ++h) pkt.hand[h] = hand[h];
+        {
+            Key wk;
+            if (buildKeyForLocalHand(it->first, wk)) {
+                pkt.hand[0] = wk.t; pkt.hand[1] = wk.c; pkt.hand[2] = wk.cs;
+                pkt.hand[3] = wk.i; pkt.hand[4] = wk.s;
+            }
+        }
         pkt.owned   = 0;
         // The seller, carried explicitly: the receiver has no baseline town
         // owner to restore for a building that was already ours in the save.
@@ -1574,8 +1593,20 @@ void Replicator::applyDeeds(const SyncContext& ctx) {
         if (!dr.seqSeen.accept(it->ownerId, p.seq)) continue; // stale/dup row (per sender)
         int want = p.owned ? 1 : 0;
         if (dr.applied && dr.knownOwned == want) continue; // converged; resend no-op
+        // The wire names a session-placed building by its PLACER's hand: map it
+        // to the hand that building has here (identity for anything else).
+        unsigned int lh[5];
+        for (unsigned int h = 0; h < 5; ++h) lh[h] = p.hand[h];
+        bool xlated = false;
+        {
+            unsigned int th[5];
+            if (localHandForBuildKey(k, th, it->ownerId)) {
+                xlated = th[3] != lh[3] || th[4] != lh[4] || th[1] != lh[1] || th[2] != lh[2];
+                for (unsigned int h = 0; h < 5; ++h) lh[h] = th[h];
+            }
+        }
         engine::DeedRead cur;
-        if (!engine::readDeedByHand(gw, p.hand, &cur)) {
+        if (!engine::readDeedByHand(gw, lh, &cur)) {
             // THE difference from the door channel: an unresolvable hand is not
             // an accepted edge here, it is the common case (the buyer is at the
             // building, we may be a continent away). Leave the row unapplied so
@@ -1590,9 +1621,25 @@ void Replicator::applyDeeds(const SyncContext& ctx) {
         // change this causes must not be re-detected as a local purchase and
         // bounced straight back at the author.
         dr.knownOwned = want; dr.sent = true; dr.lastSendMs = now;
+        if (xlated) {
+            // Our publish pass keys its rows by the LOCAL hand: baseline that row
+            // too, or the ownership we are about to write reads as a purchase of
+            // ours and is announced straight back.
+            Key lk; lk.t = lh[0]; lk.c = lh[1]; lk.cs = lh[2]; lk.i = lh[3]; lk.s = lh[4];
+            DeedRow& lr = deedRows_[lk];
+            lr.knownOwned = want; lr.sent = true; lr.lastSendMs = now;
+        }
         engine::DeedRead post;
-        bool ok = engine::writeDeedByHand(gw, p.hand, want, p.ownerSid, &post);
+        bool ok = engine::writeDeedByHand(gw, lh, want, p.ownerSid, &post);
         if (ok && post.owned == want) dr.applied = true;
+        if (xlated) {
+            char xb[176];
+            _snprintf(xb, sizeof(xb) - 1,
+                      "[deed] XLATE wire=%u.%u.%u.%u.%u -> local=%u.%u.%u.%u.%u",
+                      p.hand[0], p.hand[1], p.hand[2], p.hand[3], p.hand[4],
+                      lh[0], lh[1], lh[2], lh[3], lh[4]);
+            xb[sizeof(xb) - 1] = 0; coop::logLine(xb);
+        }
         char b[224];
         _snprintf(b, sizeof(b) - 1,
                   "[deed] RECV hand=%u.%u.%u.%u.%u owned=%d->%d ok=%d "
@@ -1968,7 +2015,8 @@ void Replicator::applyBuilds(const SyncContext& ctx) {
         // Mint INCOMPLETE always: the placer's STATE rows drive progress from
         // here (a real UI placement starts at 0 anyway).
         int rc = engine::placeBuildingAt(gw, p.sid, p.x, p.y, p.z, p.yaw,
-                                         /*completed*/false, pb.localHand);
+                                         /*completed*/false, pb.localHand,
+                                         /*playerOwned*/p.fromUi != 0);
         pb.minted = (rc == 1) ? 1 : 0;
         if (pb.minted) {
             // Reverse translation (protocol 28): the door sampler and the
